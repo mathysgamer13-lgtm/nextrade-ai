@@ -42,9 +42,9 @@ CAUSES = {
     "objectif": "Objectif atteint",
     "tendance_suivie": "Mouvement bien suivi",
     "gain_rendu": "Gagnant, mais une grande partie du gain a été rendue",
-    "faux_signal": "Faux signal : le cours n'est jamais vraiment monté",
+    "faux_signal": "Faux signal, le cours n'est jamais vraiment monté",
     "gain_perdu": "Position d'abord gagnante, finie en perte",
-    "perte_limitee": "Signal éteint : perte coupée avant le stop",
+    "perte_limitee": "Signal éteint, perte coupée avant le stop",
     "frais": "Mouvement trop faible pour couvrir les frais",
 }
 

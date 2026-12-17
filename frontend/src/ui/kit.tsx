@@ -1,10 +1,11 @@
 import { CircleAlert, RefreshCw, X } from "lucide-react";
-import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from "react";
 import { Link } from "react-router";
 import { ApiError } from "../lib/api";
 import { PROVIDERS, VERDICTS, duration, pct, price, time } from "../lib/format";
 import { useQuote } from "../lib/live";
 import type { Asset, Check, Quote, Verdict } from "../lib/types";
+import { Flash, moving } from "./motion";
 
 export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
 export const tone = (x: number | null | undefined) => !x || Math.abs(x) < 1e-9 ? "text-papier" : x > 0 ? "text-emeraude" : "text-corail";
@@ -37,17 +38,27 @@ const KIND = {
 };
 export function Button({ kind = "quiet", busy, className, children, ...p }: ButtonHTMLAttributes<HTMLButtonElement> & { kind?: keyof typeof KIND; busy?: boolean }) {
   return (
-    <button type="button" {...p} disabled={p.disabled || busy} aria-busy={busy} className={cx("inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-4 disabled:opacity-45", KIND[kind], className)}>
+    <button type="button" {...p} disabled={p.disabled || busy} aria-busy={busy} className={cx("inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-4 transition-transform duration-150 active:scale-[.97] disabled:opacity-45", KIND[kind], className)}>
       {busy && <RefreshCw size={16} className="animate-spin" aria-hidden />}{children}
     </button>
   );
 }
 export function Segmented<T extends string>({ value, options, onChange, label }: { value: T; options: [T, string][]; onChange: (v: T) => void; label: string }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [thumb, setThumb] = useState<{ x: number; w: number } | null>(null);
+  const n = options.length;
+  useLayoutEffect(() => {
+    const measure = () => { const b = box.current?.querySelector<HTMLElement>("[aria-pressed=true]"); setThumb(b ? { x: b.offsetLeft, w: b.offsetWidth } : null); };
+    measure();
+    const o = new ResizeObserver(measure); o.observe(box.current!);
+    return () => o.disconnect();
+  }, [value, n]);
   return (
-    <div role="group" aria-label={label} className="-mx-4 flex gap-1 overflow-x-auto px-4 py-1 [scrollbar-width:none] lg:mx-0 lg:px-0">
+    <div ref={box} role="group" aria-label={label} className="relative -mx-4 flex gap-1 overflow-x-auto px-4 py-1 [scrollbar-width:none] lg:mx-0 lg:px-0">
+      {thumb && <span aria-hidden className="absolute left-0 top-1 h-11 rounded-lg bg-relief transition-[transform,width] duration-300 ease-vif" style={{ width: thumb.w, transform: `translateX(${thumb.x}px)` }} />}
       {options.map(([v, l]) => (
-        <button key={v} type="button" aria-pressed={v === value} onClick={() => onChange(v)}
-          className={cx("min-h-11 shrink-0 rounded-lg px-3.5 text-[14px]", v === value ? "bg-relief font-medium text-papier" : "text-brume")}>{l}</button>
+        <button key={v} type="button" aria-pressed={v === value} onClick={(e) => { e.currentTarget.scrollIntoView({ inline: "center", block: "nearest", behavior: "smooth" }); onChange(v); }}
+          className={cx("relative min-h-11 shrink-0 rounded-lg px-3.5 text-[14px] transition-colors", v === value ? "font-medium text-papier" : "text-brume")}>{l}</button>
       ))}
     </div>
   );
@@ -56,7 +67,7 @@ export function Toggle({ checked, onChange, label, detail, disabled }: { checked
   return (
     <button type="button" role="switch" aria-checked={checked} disabled={disabled} onClick={() => onChange(!checked)} className="filet flex min-h-13 w-full items-center justify-between gap-4 border-b py-2.5 text-left disabled:opacity-50">
       <span><span className="block">{label}</span>{detail && <span className="block text-[13px] text-brume">{detail}</span>}</span>
-      <span className={cx("relative h-7 w-12 shrink-0 rounded-full transition-colors", checked ? "bg-emeraude" : "bg-ligne")}><span className={cx("absolute top-0.5 size-6 rounded-full bg-papier transition-[left]", checked ? "left-5.5" : "left-0.5")} /></span>
+      <span className={cx("relative h-7 w-12 shrink-0 rounded-full transition-colors", checked ? "bg-emeraude" : "bg-ligne")}><span className={cx("absolute top-0.5 size-6 left-0.5 rounded-full bg-papier transition-transform duration-300 ease-rebond", checked && "translate-x-5")} /></span>
     </button>
   );
 }
@@ -116,11 +127,11 @@ export const VerdictText = ({ v }: { v: Verdict }) => <span className={VC[v]}>{V
 export function AssetRow({ a, showScore }: { a: Asset; showScore?: boolean }) {
   const q = useQuote(a.symbol, a.quote, a.provider);
   return (
-    <Link to={`/actif/${encodeURIComponent(a.symbol)}`} className="filet flex min-h-15 items-center gap-3 border-b py-2.5 active:bg-encre">
+    <Link to={`/actif/${encodeURIComponent(a.symbol)}`} className="filet flex min-h-15 items-center gap-3 border-b py-2.5 transition-colors active:bg-encre">
       {showScore && <span className={cx("chiffre w-9 shrink-0 text-[21px] font-semibold", a.analysis ? VC[a.analysis.verdict] : "text-ligne")} aria-label={a.analysis ? `Score ${a.analysis.score}` : "Pas encore analysé"}>{a.analysis ? Math.round(a.analysis.score) : "–"}</span>}
       <span className="min-w-0 flex-1"><span className="block truncate">{a.name}</span>
         <span className="block truncate text-[13px] text-brume">{a.symbol}{showScore && a.analysis ? <>, <VerdictText v={a.analysis.verdict} /></> : <>, <QuoteStatus q={q} /></>}</span></span>
-      <span className="chiffre shrink-0 text-right"><span className="block">{q ? price(q.price, q.currency) : <span className="text-brume">Pas de prix</span>}</span>
+      <span className="chiffre shrink-0 text-right"><Flash value={q?.price} className="block">{q ? price(q.price, q.currency) : <span className="text-brume">Pas de prix</span>}</Flash>
         <span className={cx("block text-[14px]", tone(q?.change))}>{q?.change != null ? pct(q.change) : ""}</span></span>
     </Link>
   );
@@ -132,11 +143,31 @@ export function Checks({ items, all }: { items: Check[]; all?: boolean }) {
 
 export function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const from = useRef<{ y: number; t: number } | null>(null);
   useEffect(() => { const d = ref.current!; d.showModal(); document.body.style.overflow = "hidden"; return () => { document.body.style.overflow = ""; d.close(); }; }, []);
+  /** Referme en accompagnant le geste, puis prévient l'écran. */
+  const leave = () => {
+    const d = ref.current!;
+    if (!moving() || innerWidth >= 640) return onClose();
+    d.animate([{ transform: d.style.transform || "none" }, { transform: "translateY(100%)" }], { duration: 200, easing: "ease-in", fill: "forwards" }).onfinish = onClose;
+  };
+  const pull = {
+    onPointerDown: (e: React.PointerEvent) => { if (innerWidth < 640 && !(e.target as HTMLElement).closest("button")) { from.current = { y: e.clientY, t: e.timeStamp }; e.currentTarget.setPointerCapture(e.pointerId); } },
+    onPointerMove: (e: React.PointerEvent) => { if (from.current) ref.current!.style.transform = `translateY(${Math.max(0, e.clientY - from.current.y)}px)`; },
+    onPointerUp: (e: React.PointerEvent) => {
+      const s = from.current, d = ref.current!;
+      if (!s) return;
+      from.current = null;
+      const dy = e.clientY - s.y;
+      if (dy > 110 || (dy > 30 && dy / Math.max(1, e.timeStamp - s.t) > 0.6)) return leave();
+      d.animate([{ transform: d.style.transform }, { transform: "none" }], { duration: 250, easing: "cubic-bezier(.3,1.5,.5,1)" });
+      d.style.transform = "";
+    },
+  };
   return (
-    <dialog ref={ref} onCancel={(e) => { e.preventDefault(); onClose(); }} onClick={(e) => e.target === ref.current && onClose()} aria-label={title}
+    <dialog ref={ref} onCancel={(e) => { e.preventDefault(); leave(); }} onClick={(e) => e.target === ref.current && leave()} aria-label={title}
       className="feuille m-0 mt-auto max-h-[88dvh] w-full max-w-none overflow-y-auto rounded-t-2xl bg-encre p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] text-papier backdrop:bg-nuit/75 sm:m-auto sm:max-w-lg sm:rounded-2xl">
-      <div className="mb-3 flex items-center justify-between"><h2>{title}</h2><button type="button" aria-label="Fermer" onClick={onClose} className="-mr-2 grid size-11 place-items-center text-brume"><X size={20} /></button></div>
+      <div {...pull} className="-mx-5 -mt-5 mb-1 touch-none px-5 pt-2"><span aria-hidden className="mx-auto mb-1 block h-1 w-10 rounded-full bg-ligne sm:hidden" /><div className="mb-2 flex items-center justify-between"><h2>{title}</h2><button type="button" aria-label="Fermer" onClick={leave} className="-mr-2 grid size-11 place-items-center text-brume"><X size={20} /></button></div></div>
       {children}
     </dialog>
   );
@@ -150,6 +181,6 @@ export function Toasts({ children }: { children: ReactNode }) {
   useEffect(() => { if (!t) return; const id = setTimeout(() => set(null), t.bad ? 7000 : 3500); return () => clearTimeout(id); }, [t]);
   return <ToastCtx.Provider value={show}>{children}
     <div aria-live="polite" className="pointer-events-none fixed inset-x-0 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-50 flex justify-center px-4 lg:bottom-8">
-      {t && <div key={t.k} className={cx("feuille pointer-events-auto max-w-md rounded-lg px-4 py-3 shadow-lg", t.bad ? "bg-corail text-nuit" : "bg-papier text-nuit")} onClick={() => set(null)}>{t.m}</div>}
+      {t && <div key={t.k} className={cx("bulle pointer-events-auto max-w-md rounded-lg px-4 py-3 shadow-lg", t.bad ? "bg-corail text-nuit" : "bg-papier text-nuit")} onClick={() => set(null)}>{t.m}</div>}
     </div></ToastCtx.Provider>;
 }

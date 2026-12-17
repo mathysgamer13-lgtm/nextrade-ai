@@ -10,6 +10,9 @@
   --color-emeraude: #1fc28b;
   --color-corail: #f27d76;
   --color-ambre: #e6b84a;
+  --color-azur: #6fa8ff;
+  --ease-vif: cubic-bezier(0.2, 0.9, 0.3, 1);
+  --ease-rebond: cubic-bezier(0.3, 1.5, 0.5, 1);
   --font-sans: "IBM Plex Sans", system-ui, sans-serif;
   --font-chiffre: "IBM Plex Sans Condensed", "IBM Plex Sans", system-ui, sans-serif;
   --breakpoint-lg: 60rem;
@@ -33,8 +36,40 @@
 
 .attente { background: var(--color-encre); animation: attente 1.4s ease-in-out infinite; }
 @keyframes attente { 50% { opacity: 0.45; } }
-.feuille { animation: feuille 0.22s cubic-bezier(0.2, 0.8, 0.2, 1); }
-@keyframes feuille { from { transform: translateY(24px); opacity: 0; } }
+/* Feuille : monte depuis le bord, puis se laisse tirer vers le bas. */
+.feuille { animation: feuille 0.34s var(--ease-vif); }
+.feuille::backdrop { animation: voile 0.25s ease-out; }
+@keyframes feuille { from { transform: translateY(60%); } }
+@keyframes voile { from { opacity: 0; } }
+.annonce { animation: annonce 0.42s var(--ease-rebond); }
+@keyframes annonce { from { transform: translateY(-120%) scale(0.94); } }
+.bulle { animation: bulle 0.3s var(--ease-rebond); }
+@keyframes bulle { from { transform: translateY(20px) scale(0.94); opacity: 0; } }
+
+/* Écran : glisse dans le sens de la navigation. */
+.ecran { animation: ecran 0.28s var(--ease-vif); }
+@keyframes ecran { from { transform: translateX(var(--sens, 0)); opacity: 0.2; } }
+.souffle { animation: souffle 0.35s var(--ease-vif); }
+@keyframes souffle { from { opacity: 0; transform: translateY(7px); } }
+/* La courbe du capital se trace de gauche à droite. */
+.trace { animation: trace 1.1s cubic-bezier(0.5, 0, 0.2, 1); }
+@keyframes trace { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+.balayage { position: relative; overflow: hidden; }
+.balayage::after { content: ""; position: absolute; inset: 0; width: 35%; background: linear-gradient(90deg, transparent, var(--color-emeraude), transparent); animation: balayage 1.3s linear infinite; }
+@keyframes balayage { from { transform: translateX(-110%); } to { transform: translateX(400%); } }
+
+/* Nombre à rouleaux. */
+.rouleau { display: inline-flex; vertical-align: bottom; }
+.rouleau-case { display: inline-block; height: 1lh; overflow: hidden; }
+.rouleau-case > span { display: flex; flex-direction: column; transition: transform 0.75s cubic-bezier(0.2, 0.9, 0.25, 1); }
+.rouleau-case > span > span { height: 1lh; }
+
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+  *, *::before, *::after, ::backdrop { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; transition-delay: 0s !important; }
 }
+html[data-motion="off"] :is(*, *::before, *::after) { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; transition-delay: 0s !important; }
+
+.onde { position: absolute; inset: 0; border-radius: 1rem; border: 1.5px solid var(--color-emeraude); animation: onde 2.6s ease-out infinite; opacity: 0; }
+@keyframes onde { 0% { transform: scale(1); opacity: 0.55; } 100% { transform: scale(1.75); opacity: 0; } }
+.sonne { transform-origin: 50% 0; animation: sonne 0.7s ease-out; }
+@keyframes sonne { 20% { transform: rotate(16deg); } 45% { transform: rotate(-12deg); } 70% { transform: rotate(6deg); } }

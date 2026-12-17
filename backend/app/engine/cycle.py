@@ -119,7 +119,7 @@ def _run_cycle(trigger: str, md: MarketData | None, owner: str | None, time_budg
             remember(s, "error", "Erreur pendant un cycle du moteur", error[:1500])
     lease.release(owner)
     n = (stats.get("scan") or {}).get("analysed", 0)
-    emit("cycle_end", f"Passage terminé : {n} actifs analysés", f"Prochain dans {get_settings().engine_interval_seconds // 60} minutes environ", analysed=n)
+    emit("cycle_end", f"Passage terminé : {n} actif{'s' if n > 1 else ''} analysé{'s' if n > 1 else ''}" if n else "Passage terminé : tous les actifs étaient déjà à jour", f"Prochain dans {get_settings().engine_interval_seconds // 60} minutes environ", analysed=n)
     return {"status": status, "run": rid, "stats": stats}
 
 

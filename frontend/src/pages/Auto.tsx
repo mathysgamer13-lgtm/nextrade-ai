@@ -7,7 +7,7 @@ import { MARKETS, ORIGINS, dateTime, eur, tone } from "./shared";
 import type { AllSettings, Check, Engine, Market, Origin, Portfolio } from "../lib/types";
 import { useEngine } from "../app";
 import { PositionRow } from "./Portfolio";
-import { Button, Checks, Empty, Notice, Page, Query, Section, Segmented, Sheet, Stat, Stats, Toggle, useToast } from "../ui/kit";
+import { Button, Checks, Empty, Notice, Page, Query, Section, Segmented, Sheet, Stat, Stats, Toggle, cx, useToast } from "../ui/kit";
 
 /** Trois niveaux d'engagement. Ils modifient les limites du Risk Manager et le score exigé. */
 const PROFILES = {
@@ -18,11 +18,11 @@ const PROFILES = {
 type Profile = keyof typeof PROFILES;
 const profileOf = (s: AllSettings): Profile | null => (Object.keys(PROFILES) as Profile[]).find((k) => PROFILES[k].score === s.auto.min_score && Object.entries(PROFILES[k].risk).every(([a, b]) => Math.abs(s.risk[a] - b) < 1e-9)) ?? null;
 
-export interface Decision { id: number; at: string; symbol: string; name: string; side: "buy" | "sell"; origin: Origin; outcome: "executed" | "rejected"; amount_eur: number | null; reason: string; checks: Check[]; strategy: string; score: number | null; pnl: number | null }
+export interface Decision { id: number; at: string; symbol: string; name: string; side: "buy" | "sell"; origin: Origin; outcome: "executed" | "rejected" | "skipped"; amount_eur: number | null; reason: string; checks: Check[]; strategy: string; score: number | null; pnl: number | null }
 export function DecisionRow({ d }: { d: Decision }) {
   const [open, set] = useState(false);
-  return <><button type="button" onClick={() => set(true)} className="filet block min-h-14 w-full border-b py-2.5 text-left active:bg-encre"><span className="flex justify-between gap-3"><span className="truncate">{d.side === "buy" ? "Achat" : "Vente"} {d.name}</span><span className={d.outcome === "executed" ? "shrink-0 text-emeraude" : "shrink-0 text-corail"}>{d.outcome === "executed" ? "Exécuté" : "Refusé"}</span></span><span className="line-clamp-2 text-[13px] text-brume">{dateTime(d.at)}, {ORIGINS[d.origin]}. {d.reason}</span></button>
-    {open && <Sheet title={`${d.side === "buy" ? "Achat" : "Vente"} ${d.name}`} onClose={() => set(false)}><p className="mb-1">{d.reason}</p><p className="mb-4 text-[13px] text-brume">{dateTime(d.at)}{d.amount_eur != null && `, ${eur(d.amount_eur)}`}{d.score != null && `, score ${Math.round(d.score)}`}</p>{d.checks.length ? <Checks items={d.checks} all /> : <p className="text-brume">Sortie de protection : exécutée sans contrôle préalable, car elle réduit le risque.</p>}</Sheet>}</>;
+  return <><button type="button" onClick={() => set(true)} className="filet block min-h-14 w-full border-b py-2.5 text-left active:bg-encre"><span className="flex justify-between gap-3"><span className="truncate">{d.side === "buy" ? "Achat" : "Vente"} {d.name}</span><span className={cx("shrink-0", { executed: "text-emeraude", rejected: "text-corail", skipped: "text-brume" }[d.outcome])}>{{ executed: "Exécuté", rejected: "Refusé", skipped: "Écarté" }[d.outcome]}</span></span><span className="line-clamp-2 text-[13px] text-brume">{dateTime(d.at)}, {ORIGINS[d.origin]}. {d.reason}</span></button>
+    {open && <Sheet title={`${d.side === "buy" ? "Achat" : "Vente"} ${d.name}`} onClose={() => set(false)}><p className="mb-1">{d.reason}</p><p className="mb-4 text-[13px] text-brume">{dateTime(d.at)}{d.amount_eur != null && `, ${eur(d.amount_eur)}`}{d.score != null && `, score ${Math.round(d.score)}`}</p>{d.checks.length ? <Checks items={d.checks} all /> : d.outcome === "skipped" ? <p className="text-brume">Signal écarté avant de proposer un ordre.</p> : <p className="text-brume">Sortie de protection : exécutée sans contrôle préalable, car elle réduit le risque.</p>}</Sheet>}</>;
 }
 export default function Auto() {
   const qc = useQueryClient(), toast = useToast();
@@ -57,7 +57,7 @@ export default function Auto() {
             <p className="mb-2 text-[13px] text-brume">Plus il est élevé, plus les achats sont rares et sélectifs.</p>
             {(["crypto", "stock", "etf", "forex", "commodity"] as Market[]).map((m) => <Toggle key={m} label={MARKETS[m]} checked={s.auto.markets.includes(m)} disabled={save.isPending || (s.auto.markets.length === 1 && s.auto.markets[0] === m)} onChange={(v) => save.mutate({ ...s.auto, markets: v ? [...s.auto.markets, m] : s.auto.markets.filter((x) => x !== m) })} />)}</>}</Query></Section>
         </div>
-        <Section title="Dernières décisions" aside={<Link to="/journal" className="flex min-h-11 items-center text-[14px] text-emeraude">Journal complet</Link>}><Query q={dec}>{(d) => d.length ? <>{d.map((x) => <DecisionRow key={x.id} d={x} />)}</> : <Empty>Aucun ordre proposé pour l'instant. Les refus apparaîtront aussi ici, avec leur motif.</Empty>}</Query></Section>
+        <Section title="Dernières décisions" aside={<Link to="/direct" className="flex min-h-11 items-center text-[14px] text-emeraude">Voir en direct</Link>}><Query q={dec}>{(d) => d.length ? <>{d.map((x) => <DecisionRow key={x.id} d={x} />)}</> : <Empty>Aucun ordre proposé pour l'instant. Les refus apparaîtront aussi ici, avec leur motif.</Empty>}</Query></Section>
       </div>
     </Page>
   );

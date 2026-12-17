@@ -86,7 +86,7 @@ export function EquityArea({ points, reference, height = 220 }: { points: Point[
     chart.timeScale().fitContent();
     return () => chart.remove();
   }, [points, reference, height]);
-  return <div ref={el} style={{ height }} role="img" aria-label={`Évolution du capital, valeur actuelle ${eur(points.at(-1)!.v)}`} />;
+  return <div ref={el} className="trace" style={{ height }} role="img" aria-label={`Évolution du capital, valeur actuelle ${eur(points.at(-1)!.v)}`} />;
 }
 
 export const SERIES = ["#1fc28b", "#6fa8ff", "#e6b84a", "#c58bf2", "#f27d76"];
@@ -101,5 +101,5 @@ export function CompareChart({ lines, height = 300 }: { lines: { name: string; p
     chart.timeScale().fitContent();
     return () => chart.remove();
   }, [lines, height]);
-  return <div ref={el} style={{ height }} role="img" aria-label={"Comparaison des capitaux : " + lines.map((l) => `${l.name} ${eur(l.points.at(-1)?.v)}`).join(", ")} />;
+  return <div ref={el} className="trace" style={{ height }} role="img" aria-label={"Comparaison des capitaux : " + lines.map((l) => `${l.name} ${eur(l.points.at(-1)?.v)}`).join(", ")} />;
 }

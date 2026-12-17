@@ -34,8 +34,13 @@ export interface Engine {
   state: "never" | "running" | "ok" | "stopped"; last_cycle_at: string | null; age_seconds: number | null; interval_seconds: number; ai_enabled: boolean; halted: boolean; halt_reason: string; halted_at: string | null;
   data_suspended: boolean; data_reason: string;
 }
-export interface Preferences { start_page: string; chart_type: "candles" | "line"; chart_interval: "15m" | "1h" | "4h" | "1d"; show_averages: boolean; hide_amounts: boolean }
-export interface AuthState { needs_setup: boolean; authenticated: boolean; email: string | null; preferences: Preferences | null }
+export interface Preferences { start_page: string; chart_type: "candles" | "line"; chart_interval: "15m" | "1h" | "4h" | "1d"; show_averages: boolean; hide_amounts: boolean; motion: boolean }
+export interface AuthState { needs_setup: boolean; authenticated: boolean; email: string | null; name: string | null; role: "owner" | "member" | null; google_enabled: boolean; google_linked: boolean; has_password: boolean; preferences: Preferences | null }
+export type ActivityKind = "analysis" | "buy" | "sell" | "rejected" | "skipped" | "lesson" | "learning" | "params" | "incident" | "error" | "cycle" | "cycle_end";
+export interface Act {
+  id?: string; k?: number; kind: ActivityKind; at: string; title: string; detail: string; symbol: string;
+  data: { score?: number; verdict?: Verdict; regime?: Regime; market?: Market; origin?: Origin; amount?: number; pnl?: number | null; pct?: number | null; won?: boolean; checks?: Check[]; passed?: number; analysed?: number; strategy?: string };
+}
 export interface RiskLimits { [k: string]: number }
 export interface Fee { rate: number; minimum: number; slippage: number }
 export interface AllSettings { risk: RiskLimits; fees: Record<string, Fee>; auto: { min_score: number; markets: Market[]; max_new_per_cycle: number }; notify: Record<string, boolean> }

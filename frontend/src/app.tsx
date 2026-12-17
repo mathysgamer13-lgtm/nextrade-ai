@@ -1,32 +1,39 @@
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Activity, ArrowLeftRight, Bell, BookOpen, Bot, BrainCircuit, CandlestickChart, FlaskConical, Globe, History, House, Menu, Search, ServerCog, Settings, ShieldCheck, Shapes, Wallet } from "lucide-react";
-import { Component, Suspense, createContext, lazy, useContext, useEffect, useState, type ComponentType, type ReactNode } from "react";
+import { Activity, ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Bell, BookOpen, Bot, BrainCircuit, CandlestickChart, FlaskConical, Globe, GraduationCap, History, House, Menu, Search, ServerCog, Settings, ShieldCheck, Shapes, UsersRound, Wallet } from "lucide-react";
+import { Component, Suspense, createContext, lazy, useContext, useEffect, useLayoutEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
 import { BrowserRouter, Link, NavLink, Route, Routes, useLocation, useNavigate } from "react-router";
 import { ApiError, api } from "./lib/api";
-import { ago, setHidden } from "./lib/format";
-import { startLive, stopLive } from "./lib/live";
-import type { AuthState, Engine, Preferences } from "./lib/types";
-import { Button, Notice, Skeleton, Toasts, cx } from "./ui/kit";
+import { ago, eur, pct, setHidden } from "./lib/format";
+import { startLive, stopLive, useOnAct } from "./lib/live";
+import type { Act, AuthState, Engine, Preferences } from "./lib/types";
+import { Button, Notice, Skeleton, Toasts, cx, tone } from "./ui/kit";
+import { setMotion } from "./ui/motion";
 
 const page = (f: () => Promise<{ default: ComponentType }>) => lazy(f);
 const Dashboard = page(() => import("./pages/Dashboard")), Markets = page(() => import("./pages/Markets")), SearchPage = page(() => import("./pages/Search")), AssetPage = page(() => import("./pages/Asset")),
   Charts = page(() => import("./pages/Charts")), PortfolioPage = page(() => import("./pages/Portfolio")), OrderPage = page(() => import("./pages/Order")), Auto = page(() => import("./pages/Auto")),
   Brain = page(() => import("./pages/Brain")), Journal = page(() => import("./pages/Journal")), Strategies = page(() => import("./pages/Strategies")), BacktestPage = page(() => import("./pages/Backtest")),
   Risk = page(() => import("./pages/Risk")), HistoryPage = page(() => import("./pages/History")), SettingsPage = page(() => import("./pages/Settings")), Server = page(() => import("./pages/Server")),
+  Direct = page(() => import("./pages/Direct")), Lecons = page(() => import("./pages/Lecons")), Comptes = page(() => import("./pages/Comptes")),
   Notifications = page(() => import("./pages/Notifications")), Auth = lazy(() => import("./pages/Auth"));
 
 export const SCREENS: [string, string, ComponentType<{ size?: number }>, string][] = [
   ["/", "Accueil", House, "Capital, positions et meilleures opportunités"], ["/marches", "Marchés", Globe, "Tous les actifs suivis, par marché"], ["/recherche", "Recherche", Search, "Trouver une action, un ETF, une crypto"],
   ["/graphiques", "Graphiques", CandlestickChart, "Cours, moyennes, volumes et RSI"], ["/portefeuille", "Portefeuille", Wallet, "Positions, stops et objectifs"], ["/ordre", "Acheter / Vendre", ArrowLeftRight, "Passer un ordre virtuel"],
-  ["/auto", "Auto Trader", Bot, "Activer, régler ou suspendre l'IA"], ["/brain", "NEXTRADE BRAIN", BrainCircuit, "Prédictions, modèles et régimes"], ["/journal", "Journal d'apprentissage", BookOpen, "Ce que l'IA a retenu et décidé"],
+  ["/direct", "En direct", Activity, "Tout ce que fait l'IA, au moment où elle le fait"], ["/lecons", "Ce que l'IA apprend", GraduationCap, "Leçons de ses gains et de ses pertes"], ["/auto", "Auto Trader", Bot, "Activer, régler ou suspendre l'IA"], ["/brain", "NEXTRADE BRAIN", BrainCircuit, "Prédictions, modèles et régimes"], ["/journal", "Journal d'apprentissage", BookOpen, "Séances, réglages, incidents et décisions"],
   ["/strategies", "Stratégies", Shapes, "Résultats et versions des cinq stratégies"], ["/backtest", "Backtesting", FlaskConical, "Tester une stratégie sur le passé"], ["/risques", "Gestion des risques", ShieldCheck, "Limites, corrélations, coupe-circuit"],
   ["/historique", "Historique", History, "Toutes les transactions"], ["/parametres", "Paramètres", Settings, "Compte, frais, notifications"], ["/serveur", "Statut du serveur", ServerCog, "Moteur, fournisseurs, sauvegardes"],
+  ["/comptes", "Comptes", UsersRound, "Inviter d'autres personnes"],
 ];
-const TABS = ["/", "/marches", "/portefeuille", "/auto"];
+/** Écrans réservés au propriétaire. */
+const OWNER = ["/comptes"];
+const TABS = ["/", "/marches", "/direct", "/portefeuille"];
 
-const DEFAULTS: Preferences = { start_page: "/", chart_type: "candles", chart_interval: "1d", show_averages: true, hide_amounts: false };
+const DEFAULTS: Preferences = { start_page: "/", chart_type: "candles", chart_interval: "1d", show_averages: true, hide_amounts: false, motion: true };
 const PrefsCtx = createContext<Preferences>(DEFAULTS);
 export const usePrefs = () => useContext(PrefsCtx);
+const OwnerCtx = createContext(false);
+export const useScreens = () => { const o = useContext(OwnerCtx); return SCREENS.filter((s) => o || !OWNER.includes(s[0])); };
 export const useEngine = () => useQuery({ queryKey: ["engine"], queryFn: () => api<Engine>("/engine"), refetchInterval: 20_000 });
 
 const client = new QueryClient({
@@ -48,32 +55,72 @@ function EngineRail() {
           <span className="truncate text-brume">{text}</span>
         </Link>
         {e && <Link to="/auto" className={cx("flex min-h-11 items-center px-1 font-medium", e.ai_enabled && !e.halted ? "text-emeraude" : "text-brume")}>{e.ai_enabled ? "IA active" : "IA suspendue"}</Link>}
-        <Link to="/notifications" aria-label={unread ? `${unread} notifications non lues` : "Notifications"} className="relative -mr-2 grid size-11 place-items-center text-brume"><Bell size={19} />
-          {!!unread && <span className="chiffre absolute right-0.5 top-1 min-w-4.5 rounded-full bg-emeraude px-1 text-center text-[11px] font-semibold leading-4.5 text-nuit">{unread > 99 ? "99" : unread}</span>}</Link>
+        <Link to="/notifications" aria-label={unread ? `${unread} notifications non lues` : "Notifications"} className="relative -mr-2 grid size-11 place-items-center text-brume"><Bell key={unread ?? 0} size={19} className={unread ? "sonne" : undefined} />
+          {!!unread && <span key={unread} className="bulle chiffre absolute right-0.5 top-1 min-w-4.5 rounded-full bg-emeraude px-1 text-center text-[11px] font-semibold leading-4.5 text-nuit">{unread > 99 ? "99" : unread}</span>}</Link>
       </div>
+      <CycleLine e={e} />
+    </div>
+  );
+}
+/** Trait sous le bandeau : se remplit jusqu'au prochain passage du moteur, balaye l'écran pendant l'analyse. */
+function CycleLine({ e }: { e?: Engine }) {
+  const el = useRef<HTMLDivElement>(null), run = e?.state === "running";
+  useEffect(() => {
+    if (!e?.last_cycle_at || run || !el.current) return;
+    const total = e.interval_seconds * 1000, done = Math.min(total, Math.max(0, Date.now() - +new Date(e.last_cycle_at)));
+    const a = el.current.animate([{ transform: "scaleX(0)" }, { transform: "scaleX(1)" }], { duration: total, fill: "both" });
+    a.currentTime = done;
+    return () => a.cancel();
+  }, [e?.last_cycle_at, run]);
+  return <div aria-hidden className={cx("h-px", run && "balayage")}>{!run && e?.state === "ok" && <div ref={el} className="h-px origin-left bg-emeraude/70" />}</div>;
+}
+/** Annonce en haut de l'écran : un ordre vient d'être exécuté. Ferme aussitôt les données périmées. */
+function Announce() {
+  const qc = useQueryClient(), nav = useNavigate();
+  const [a, set] = useState<Act | null>(null);
+  useOnAct((x, replay) => {
+    if (replay) return;
+    if (x.kind === "cycle" || x.kind === "cycle_end") { qc.invalidateQueries({ queryKey: ["engine"] }); if (x.kind === "cycle_end") ["portfolio", "equity", "opportunities", "notifications"].forEach((k) => qc.invalidateQueries({ queryKey: [k] })); }
+    if (x.kind === "buy" || x.kind === "sell") { ["portfolio", "trades", "decisions", "notifications"].forEach((k) => qc.invalidateQueries({ queryKey: [k] })); if (x.data.origin !== "manual") set(x); }
+    if (x.kind === "lesson") qc.invalidateQueries({ queryKey: ["lessons"] });
+  });
+  useEffect(() => { if (!a) return; const t = setTimeout(() => set(null), 6000); return () => clearTimeout(t); }, [a]);
+  if (!a) return null;
+  const buy = a.kind === "buy";
+  return (
+    <div role="status" className="pointer-events-none fixed inset-x-0 top-[calc(env(safe-area-inset-top)+3.4rem)] z-40 flex justify-center px-3">
+      <button key={a.k} type="button" onClick={() => { set(null); nav("/direct"); }} className="annonce pointer-events-auto flex w-full max-w-md items-center gap-3 rounded-2xl border border-ligne bg-relief p-3 text-left shadow-2xl shadow-black/50">
+        <span className={cx("grid size-10 shrink-0 place-items-center rounded-full", buy ? "bg-emeraude text-nuit" : "bg-papier text-nuit")}>{buy ? <ArrowDownLeft size={20} /> : <ArrowUpRight size={20} />}</span>
+        <span className="min-w-0 flex-1"><span className="block truncate font-medium">{a.title}</span><span className="block truncate text-[13px] text-brume">{a.detail}</span></span>
+        <span className="chiffre shrink-0 text-right">{buy ? eur(a.data.amount) : <span className={tone(a.data.pnl)}>{eur(a.data.pnl, true)}<span className="block text-[13px]">{pct(a.data.pct)}</span></span>}</span>
+      </button>
     </div>
   );
 }
 function Nav() {
+  const screens = useScreens();
   const { pathname } = useLocation();
   const inMenu = !TABS.includes(pathname);
-  const tab = "flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-[11px]";
+  const at = inMenu ? 4 : TABS.indexOf(pathname);
+  const tab = "flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-[11px] transition-colors [&_svg]:transition-transform [&_svg]:duration-300 [&_svg]:ease-rebond active:[&_svg]:scale-80";
   return (
     <>
       <nav aria-label="Navigation principale" className="fixed inset-x-0 bottom-0 z-30 flex border-t border-ligne bg-nuit/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden">
-        {SCREENS.filter((s) => TABS.includes(s[0])).sort((a, b) => TABS.indexOf(a[0]) - TABS.indexOf(b[0])).map(([to, label, Icon]) => <NavLink key={to} to={to} end className={({ isActive }) => cx(tab, isActive ? "text-emeraude" : "text-brume")}><Icon size={22} />{label}</NavLink>)}
+        <span aria-hidden className="absolute -top-px left-0 flex w-1/5 justify-center transition-transform duration-400 ease-vif" style={{ transform: `translateX(${at * 100}%)` }}><span className="h-0.5 w-9 rounded-full bg-emeraude" /></span>
+        {SCREENS.filter((s) => TABS.includes(s[0])).sort((a, b) => TABS.indexOf(a[0]) - TABS.indexOf(b[0])).map(([to, label, Icon]) => <NavLink key={to} to={to} end className={({ isActive }) => cx(tab, isActive ? "text-emeraude [&_svg]:-translate-y-0.5 [&_svg]:scale-110" : "text-brume")}><Icon size={22} />{label}</NavLink>)}
         <NavLink to="/menu" className={cx(tab, inMenu ? "text-emeraude" : "text-brume")}><Menu size={22} />Menu</NavLink>
       </nav>
       <nav aria-label="Navigation principale" className="sticky top-0 hidden h-dvh w-60 shrink-0 overflow-y-auto border-r border-ligne px-3 py-5 lg:block">
         <div className="mb-5 flex items-center gap-2.5 px-3 font-semibold"><img src="/icons/icon-192.png" alt="" className="size-7 rounded-md" />NEXTRADE AI</div>
-        {SCREENS.map(([to, label, Icon]) => <NavLink key={to} to={to} end className={({ isActive }) => cx("flex min-h-10 items-center gap-3 rounded-lg px-3 text-[14px]", isActive ? "bg-relief text-papier" : "text-brume hover:text-papier")}><Icon size={18} />{label}</NavLink>)}
+        {screens.map(([to, label, Icon]) => <NavLink key={to} to={to} end className={({ isActive }) => cx("flex min-h-10 items-center gap-3 rounded-lg px-3 text-[14px]", isActive ? "bg-relief text-papier" : "text-brume hover:text-papier")}><Icon size={18} />{label}</NavLink>)}
       </nav>
     </>
   );
 }
 function MenuPage() {
+  const screens = useScreens();
   useEffect(() => { document.title = "Menu · NEXTRADE AI"; }, []);
-  return <div className="px-4 pb-10 pt-4"><h1 className="mb-3">Menu</h1>{SCREENS.filter((s) => !TABS.includes(s[0])).map(([to, label, Icon, d]) => (
+  return <div className="px-4 pb-10 pt-4"><h1 className="mb-3">Menu</h1>{screens.filter((s) => !TABS.includes(s[0])).map(([to, label, Icon, d]) => (
     <Link key={to} to={to} className="filet flex min-h-15 items-center gap-4 border-b py-2.5 active:bg-encre"><span className="text-emeraude"><Icon size={21} /></span><span><span className="block">{label}</span><span className="block text-[13px] text-brume">{d}</span></span></Link>))}</div>;
 }
 
@@ -112,15 +159,22 @@ function Shell({ prefs }: { prefs: Preferences }) {
     if (loc.pathname === "/" && prefs.start_page !== "/") nav(prefs.start_page, { replace: true });
     return () => { navigator.serviceWorker?.removeEventListener("message", go); stopLive(); };
   }, []);
-  useEffect(() => { window.scrollTo(0, 0); }, [loc.pathname]);
+  // Le nouvel écran arrive du côté de l'onglet choisi.
+  const was = useRef(loc.pathname), side = useRef("0px");
+  if (was.current !== loc.pathname) {
+    const i = (p: string) => TABS.includes(p) ? TABS.indexOf(p) : p === "/menu" ? 4 : 5;
+    const d = i(loc.pathname) - i(was.current);
+    side.current = d > 0 ? "22px" : d < 0 ? "-22px" : "0px"; was.current = loc.pathname;
+  }
+  useLayoutEffect(() => { window.scrollTo(0, 0); }, [loc.pathname]);
   return (
     <div className="lg:flex">
       <Nav />
       <div className="min-w-0 flex-1 pb-[calc(3.5rem+env(safe-area-inset-bottom))] lg:pb-0">
-        <EngineRail /><UpdateBar />
-        <main><Boundary key={loc.pathname}><Suspense fallback={<div className="mx-auto max-w-6xl p-4 pt-8 lg:px-8"><Skeleton /></div>}><Routes>
+        <EngineRail /><Announce /><UpdateBar />
+        <main key={loc.pathname} className="ecran" style={{ "--sens": side.current } as React.CSSProperties}><Boundary><Suspense fallback={<div className="mx-auto max-w-6xl p-4 pt-8 lg:px-8"><Skeleton /></div>}><Routes>
           <Route path="/" element={<Dashboard />} /><Route path="/marches" element={<Markets />} /><Route path="/recherche" element={<SearchPage />} /><Route path="/actif/:symbol" element={<AssetPage />} />
-          <Route path="/graphiques" element={<Charts />} /><Route path="/portefeuille" element={<PortfolioPage />} /><Route path="/ordre" element={<OrderPage />} /><Route path="/auto" element={<Auto />} /><Route path="/brain" element={<Brain />} />
+          <Route path="/graphiques" element={<Charts />} /><Route path="/portefeuille" element={<PortfolioPage />} /><Route path="/ordre" element={<OrderPage />} /><Route path="/auto" element={<Auto />} /><Route path="/direct" element={<Direct />} /><Route path="/lecons" element={<Lecons />} /><Route path="/comptes" element={<Comptes />} /><Route path="/brain" element={<Brain />} />
           <Route path="/journal" element={<Journal />} /><Route path="/strategies" element={<Strategies />} /><Route path="/backtest" element={<BacktestPage />} /><Route path="/risques" element={<Risk />} /><Route path="/historique" element={<HistoryPage />} />
           <Route path="/parametres" element={<SettingsPage />} /><Route path="/serveur" element={<Server />} /><Route path="/notifications" element={<Notifications />} /><Route path="/menu" element={<MenuPage />} />
           <Route path="*" element={<div className="p-4"><h1 className="mb-3">Page introuvable</h1><Link to="/" className="text-emeraude">Revenir à l'accueil</Link></div>} />
@@ -141,9 +195,10 @@ function Gate() {
       {q.error ? <><p className="max-w-xs text-brume">{(q.error as Error).message}</p><Button onClick={() => q.refetch()} busy={q.isFetching}>Réessayer</Button></>
         : slow && <p className="max-w-xs text-brume"><Activity size={16} className="mr-2 inline animate-pulse text-emeraude" />Le serveur gratuit se réveille. Cela peut prendre une minute.</p>}</div>
   );
-  if (!q.data.authenticated) return <Suspense fallback={null}><Auth setup={q.data.needs_setup} /></Suspense>;
+  if (!q.data.authenticated) return <Suspense fallback={null}><Auth setup={q.data.needs_setup} google={q.data.google_enabled} /></Suspense>;
   const prefs = { ...DEFAULTS, ...q.data.preferences };
   setHidden(prefs.hide_amounts);
-  return <PrefsCtx.Provider value={prefs}><Shell prefs={prefs} key={String(prefs.hide_amounts)} /></PrefsCtx.Provider>;
+  setMotion(prefs.motion);
+  return <PrefsCtx.Provider value={prefs}><OwnerCtx.Provider value={q.data.role === "owner"}><Shell prefs={prefs} key={String(prefs.hide_amounts)} /></OwnerCtx.Provider></PrefsCtx.Provider>;
 }
 export const App = () => <QueryClientProvider client={client}><Toasts><BrowserRouter><Gate /></BrowserRouter></Toasts></QueryClientProvider>;
