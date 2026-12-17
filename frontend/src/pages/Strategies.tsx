@@ -4,6 +4,7 @@ import { Link } from "react-router";
 import { api, post } from "../lib/api";
 import { PARAMS, date, eur, num, pct, share, tone } from "./shared";
 import type { StrategyInfo } from "../lib/types";
+import { Principe } from "../ui/scenes";
 import { Button, Empty, Notice, Page, Query, Section, Segmented, Sheet, Stat, Stats, cx, useToast } from "../ui/kit";
 
 const quality = (q: number, n: number) => !n ? ["Pas encore mesurée", "text-brume"] : q > 0.62 ? ["Gagnante", "text-emeraude"] : q < 0.42 ? ["Perdante", "text-corail"] : ["Non concluante", "text-ambre"];
@@ -18,12 +19,12 @@ export default function Strategies() {
         const g = s.groups.find((x) => x.grp === grp)!, all = g.stats.find((x) => x.regime === "all"), [label, c] = quality(g.quality, all?.trades ?? 0);
         const best = g.stats.filter((x) => x.regime !== "all" && x.trades >= 10).sort((a, b) => b.expectancy - a.expectancy)[0];
         return <Section key={s.key} title={s.name} className="mt-6" aside={<span className={cx("text-[14px]", c)}>{label}</span>}>
-          <p className="py-2 text-[14px] text-brume">{s.description}</p>
+          <div className="flex flex-col gap-x-8 py-3 sm:flex-row sm:items-center"><Principe k={s.key} /><p className="text-[14px] text-brume">{s.description}</p></div>
           {all?.trades ? <><Stats><Stat label="Résultat moyen par trade" tone={tone(all.expectancy)}>{pct(all.expectancy)}</Stat><Stat label="Taux de réussite">{share(all.win_rate)}</Stat><Stat label="Profit factor">{num(all.profit_factor)}</Stat><Stat label="Trades mesurés">{all.trades}</Stat></Stats>
             <p className="text-[14px]">Écart avec la simple détention : <span className={cx("chiffre", tone(all.excess))}>{pct(all.excess)}</span> par trade{(all.excess_t ?? 0) < 1.64 && <span className="text-brume">, avantage non démontré</span>}.</p>
             {best && best.expectancy > 0 && <p className="text-[14px]">Meilleures conditions : {best.regime_name.toLowerCase()}, {pct(best.expectancy)} par trade sur {best.trades} trades.</p>}</> : <p className="py-2 text-[14px] text-brume">Les mesures arriveront avec la première séance d'apprentissage.</p>}
           {s.live && <p className="mt-1 text-[14px]">Dans votre portefeuille : {s.live.trades} vente{s.live.trades > 1 && "s"}, <span className={tone(s.live.pnl)}>{eur(s.live.pnl, true)}</span></p>}
-          <div className="mt-1 flex gap-5"><button type="button" className="min-h-11 text-emeraude" onClick={() => setOpen(s)}>Version {g.version} et réglages</button><Link to={`/backtest?strategie=${s.key}`} className="flex min-h-11 items-center text-emeraude">Tester</Link></div>
+          <div className="mt-1 flex gap-5"><button type="button" className="min-h-11 text-perle" onClick={() => setOpen(s)}>Version {g.version} et réglages</button><Link to={`/backtest?strategie=${s.key}`} className="flex min-h-11 items-center text-perle">Tester</Link></div>
         </Section>; })}</>}</Query>
       {open && <Versions s={open} grp={grp} onClose={() => setOpen(null)} />}
     </Page>

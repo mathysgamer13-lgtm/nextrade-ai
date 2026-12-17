@@ -1,12 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Pause, Play } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link } from "react-router";
 import { api, post, put } from "../lib/api";
 import { MARKETS, ORIGINS, dateTime, eur, tone } from "./shared";
 import type { AllSettings, Check, Engine, Market, Origin, Portfolio } from "../lib/types";
 import { useEngine } from "../app";
 import { PositionRow } from "./Portfolio";
+import { Perle } from "../ui/Perle";
 import { Button, Checks, Empty, Notice, Page, Query, Section, Segmented, Sheet, Stat, Stats, Toggle, cx, useToast } from "../ui/kit";
 
 /** Trois niveaux d'engagement. Ils modifient les limites du Risk Manager et le score exigé. */
@@ -24,6 +25,23 @@ export function DecisionRow({ d }: { d: Decision }) {
   return <><button type="button" onClick={() => set(true)} className="filet block min-h-14 w-full border-b py-2.5 text-left active:bg-encre"><span className="flex justify-between gap-3"><span className="truncate">{d.side === "buy" ? "Achat" : "Vente"} {d.name}</span><span className={cx("shrink-0", { executed: "text-emeraude", rejected: "text-corail", skipped: "text-brume" }[d.outcome])}>{{ executed: "Exécuté", rejected: "Refusé", skipped: "Écarté" }[d.outcome]}</span></span><span className="line-clamp-2 text-[13px] text-brume">{dateTime(d.at)}, {ORIGINS[d.origin]}. {d.reason}</span></button>
     {open && <Sheet title={`${d.side === "buy" ? "Achat" : "Vente"} ${d.name}`} onClose={() => set(false)}><p className="mb-1">{d.reason}</p><p className="mb-4 text-[13px] text-brume">{dateTime(d.at)}{d.amount_eur != null && `, ${eur(d.amount_eur)}`}{d.score != null && `, score ${Math.round(d.score)}`}</p>{d.checks.length ? <Checks items={d.checks} all /> : d.outcome === "skipped" ? <p className="text-brume">Signal écarté avant de proposer un ordre.</p> : <p className="text-brume">Sortie de protection : exécutée sans contrôle préalable, car elle réduit le risque.</p>}</Sheet>}</>;
 }
+/** Commande principale : on fait glisser la perle pour confier la main à l'IA, ou la reprendre. Un appui ou la touche Entrée suffisent aussi. */
+function Glissiere({ on, busy, onChange }: { on: boolean; busy: boolean; onChange: (v: boolean) => void }) {
+  const box = useRef<HTMLButtonElement>(null), from = useRef<number | null>(null), moved = useRef(false);
+  const [x, setX] = useState<number | null>(null);
+  const range = () => (box.current?.offsetWidth ?? 0) - 64, at = x ?? (on ? 1 : 0);
+  return (
+    <button ref={box} type="button" role="switch" aria-checked={on} aria-label="IA active" disabled={busy} className="verre relative h-18 w-full touch-pan-y select-none overflow-hidden rounded-full"
+      onPointerDown={(e) => { from.current = e.clientX - at * range(); moved.current = false; e.currentTarget.setPointerCapture(e.pointerId); }}
+      onPointerMove={(e) => { if (from.current == null) return; const v = Math.min(1, Math.max(0, (e.clientX - from.current) / range())); if (Math.abs(v - (on ? 1 : 0)) > 0.04) moved.current = true; setX(v); }}
+      onPointerUp={() => { from.current = null; const v = x ?? at; setX(null); if (moved.current && (v > 0.5) !== on) onChange(!on); }} onPointerCancel={() => { from.current = null; setX(null); }}
+      onClick={() => { if (!moved.current) onChange(!on); moved.current = false; }}>
+      <span aria-hidden className={cx("nacre moire absolute inset-0 origin-left", x == null && "transition-opacity duration-700")} style={{ opacity: at }} />
+      <span aria-hidden className={cx("absolute inset-0 grid place-items-center text-[17px] font-semibold", at > 0.5 ? "pr-14 text-nuit" : "pl-14 text-papier")}>{busy ? "Un instant" : on ? "IA active" : "Glisser pour activer l'IA"}</span>
+      <span aria-hidden className={cx("absolute left-1 top-1 grid size-16 place-items-center rounded-full bg-nuit text-perle shadow-xl", x == null && "transition-[left] duration-600 ease-vif")} style={{ left: `calc(.25rem + ${at} * (100% - 4.5rem))` }}>{on ? <Pause size={22} /> : <Play size={22} />}</span>
+    </button>
+  );
+}
 export default function Auto() {
   const qc = useQueryClient(), toast = useToast();
   const e = useEngine();
@@ -40,11 +58,12 @@ export default function Auto() {
   return (
     <Page title="Auto Trader">
       <Query q={e} rows={2}>{(d) => <div className="mb-8">
-        <p className="mb-4 max-w-prose text-brume">{d.ai_enabled ? "L'IA choisit les actifs, achète et vend seule avec votre capital virtuel. Chaque ordre passe par le Risk Manager." : "L'IA continue d'analyser les marchés, sans passer d'ordre. Vos stops et objectifs restent surveillés."}</p>
-        {d.halted && <Notice kind="bad" action={<Link to="/risques" className="text-emeraude">Examiner</Link>}>Le coupe-circuit bloque tout nouvel achat.</Notice>}
+        <Perle size={290} energy={d.state === "running" ? 1 : d.ai_enabled ? 0.5 : 0.02} className="mx-auto -mt-6" />
+        <p className="mx-auto mb-5 max-w-prose text-center text-brume">{d.ai_enabled ? "L'IA choisit les actifs, achète et vend seule avec votre capital virtuel. Chaque ordre passe par le Risk Manager." : "L'IA continue d'analyser les marchés, sans passer d'ordre. Vos stops et objectifs restent surveillés."}</p>
+        {d.halted && <Notice kind="bad" action={<Link to="/risques" className="text-perle">Examiner</Link>}>Le coupe-circuit bloque tout nouvel achat.</Notice>}
         {d.data_suspended && <Notice kind="warn">Achats suspendus : {d.data_reason}. Reprise automatique dès que les données reviennent.</Notice>}
-        <div className="flex flex-col gap-3 sm:flex-row">{d.ai_enabled ? <Button kind="danger" className="min-h-14 text-[17px] sm:px-10" busy={toggle.isPending} onClick={() => toggle.mutate(false)}><Pause size={20} />Suspendre l'IA</Button> : <Button kind="main" className="min-h-14 text-[17px] sm:px-10" busy={toggle.isPending} onClick={() => toggle.mutate(true)}><Play size={20} />Activer l'IA</Button>}
-          <Button className="sm:min-h-14" disabled={d.state === "running"} busy={run.isPending} onClick={() => run.mutate()}>{d.state === "running" ? "Analyse en cours" : "Analyser maintenant"}</Button></div></div>}</Query>
+        <div className="mx-auto flex max-w-md flex-col gap-3"><Glissiere on={d.ai_enabled} busy={toggle.isPending} onChange={(v) => toggle.mutate(v)} />
+          <Button className="min-h-13" disabled={d.state === "running"} busy={run.isPending} onClick={() => run.mutate()}>{d.state === "running" ? "Analyse en cours" : "Analyser maintenant"}</Button></div></div>}</Query>
       <div className="lg:grid lg:grid-cols-2 lg:gap-10">
         <div>
           <Section title="Positions de l'IA"><Query q={pf} rows={2}>{(p) => { const mine = p.positions.filter((x) => x.managed_by === "auto"); return <><Stats><Stat label="Investi par l'IA">{eur(mine.reduce((a, x) => a + x.value, 0))}</Stat><Stat label="Gains réalisés" tone={tone(p.stats.realized_auto)}>{eur(p.stats.realized_auto, true)}</Stat></Stats>{mine.length ? mine.map((x) => <PositionRow key={x.symbol} p={x} />) : <Empty>Aucune. L'IA n'achète que sur un signal récent, confirmé par le score et accepté par le Risk Manager. Plusieurs jours sans achat sont possibles.</Empty>}</>; }}</Query></Section>
@@ -57,7 +76,7 @@ export default function Auto() {
             <p className="mb-2 text-[13px] text-brume">Plus il est élevé, plus les achats sont rares et sélectifs.</p>
             {(["crypto", "stock", "etf", "forex", "commodity"] as Market[]).map((m) => <Toggle key={m} label={MARKETS[m]} checked={s.auto.markets.includes(m)} disabled={save.isPending || (s.auto.markets.length === 1 && s.auto.markets[0] === m)} onChange={(v) => save.mutate({ ...s.auto, markets: v ? [...s.auto.markets, m] : s.auto.markets.filter((x) => x !== m) })} />)}</>}</Query></Section>
         </div>
-        <Section title="Dernières décisions" aside={<Link to="/direct" className="flex min-h-11 items-center text-[14px] text-emeraude">Voir en direct</Link>}><Query q={dec}>{(d) => d.length ? <>{d.map((x) => <DecisionRow key={x.id} d={x} />)}</> : <Empty>Aucun ordre proposé pour l'instant. Les refus apparaîtront aussi ici, avec leur motif.</Empty>}</Query></Section>
+        <Section title="Dernières décisions" aside={<Link to="/direct" className="flex min-h-11 items-center text-[14px] text-perle">Voir en direct</Link>}><Query q={dec}>{(d) => d.length ? <>{d.map((x) => <DecisionRow key={x.id} d={x} />)}</> : <Empty>Aucun ordre proposé pour l'instant. Les refus apparaîtront aussi ici, avec leur motif.</Empty>}</Query></Section>
       </div>
     </Page>
   );

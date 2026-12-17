@@ -3,14 +3,14 @@ import { useEffect, useRef, useState } from "react";
 import { dateTime, eur, num, price } from "../lib/format";
 import type { Candles, Point } from "../lib/types";
 
-const C = { grid: "#14263e", text: "#93a7c1", line: "#1f3450", up: "#1fc28b", down: "#f27d76", m20: "#e6b84a", m50: "#6fa8ff", m200: "#c58bf2" };
+const C = { grid: "#211e1d", text: "#a79f99", line: "#302c2a", up: "#74e2b4", down: "#ff8271", m20: "#f0c987", m50: "#c4b4ef", m200: "#f2c6cf" };
 /** La bibliothèque raisonne en UTC : on décale pour afficher l'heure locale. */
 const local = (t: number) => (t - new Date(t * 1000).getTimezoneOffset() * 60) as UTCTimestamp;
 
 function base(el: HTMLElement, height: number, daily = false): IChartApi {
   return createChart(el, {
     height, autoSize: true,
-    layout: { background: { type: ColorType.Solid, color: "transparent" }, textColor: C.text, fontFamily: "IBM Plex Sans Condensed, sans-serif", fontSize: 12, panes: { separatorColor: C.line } },
+    layout: { background: { type: ColorType.Solid, color: "transparent" }, textColor: C.text, fontFamily: "Hanken Grotesk, sans-serif", fontSize: 12, panes: { separatorColor: C.line } },
     grid: { vertLines: { visible: false }, horzLines: { color: C.grid } }, crosshair: { mode: CrosshairMode.Magnet, vertLine: { color: C.text, labelBackgroundColor: C.line }, horzLine: { color: C.text, labelBackgroundColor: C.line } },
     rightPriceScale: { borderVisible: false }, timeScale: { borderVisible: false, timeVisible: !daily, secondsVisible: false, rightOffset: 2 }, localization: { locale: "fr-FR" },
     handleScroll: { vertTouchDrag: false }, kineticScroll: { touch: true, mouse: false },
@@ -46,7 +46,7 @@ export function PriceChart({ data, type, averages, levels = [], live, height = 4
     for (const l of levels) main.current.createPriceLine({ price: l.price, color: l.color, lineWidth: 1, lineStyle: LineStyle.Dashed, title: l.label, axisLabelVisible: true });
     if (rows.some((r) => r[5] > 0)) {
       const v = chart.addSeries(HistogramSeries, { priceFormat: { type: "volume" }, priceScaleId: "vol", lastValueVisible: false, priceLineVisible: false });
-      v.setData(rows.map((r) => ({ time: tx(r[0]), value: r[5], color: r[4] >= r[1] ? "#1fc28b55" : "#f27d7655" })));
+      v.setData(rows.map((r) => ({ time: tx(r[0]), value: r[5], color: r[4] >= r[1] ? "#74e2b455" : "#ff827155" })));
       chart.priceScale("vol").applyOptions({ scaleMargins: { top: 0.84, bottom: 0 } });
     }
     const rsi = chart.addSeries(LineSeries, { color: C.m50, lineWidth: 1, priceLineVisible: false, priceFormat: { type: "custom", formatter: (x: number) => num(x, 0), minMove: 0.1 } }, 1);
@@ -89,7 +89,7 @@ export function EquityArea({ points, reference, height = 220 }: { points: Point[
   return <div ref={el} className="trace" style={{ height }} role="img" aria-label={`Évolution du capital, valeur actuelle ${eur(points.at(-1)!.v)}`} />;
 }
 
-export const SERIES = ["#1fc28b", "#6fa8ff", "#e6b84a", "#c58bf2", "#f27d76"];
+export const SERIES = ["#74e2b4", "#c4b4ef", "#f0c987", "#f2c6cf", "#ff8271"];
 export function CompareChart({ lines, height = 300 }: { lines: { name: string; points: Point[]; color: string; dashed?: boolean }[]; height?: number }) {
   const el = useRef<HTMLDivElement>(null);
   useEffect(() => {

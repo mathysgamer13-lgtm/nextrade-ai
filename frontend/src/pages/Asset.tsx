@@ -8,14 +8,14 @@ import type { Analysis, AssetDetail } from "../lib/types";
 import ChartPanel from "./ChartPanel";
 import { TradeRow } from "./History";
 import { Bar, Flash, Roll } from "../ui/motion";
-import { Button, Empty, Notice, Query, QuoteStatus, Section, Stat, Stats, VerdictText, cx, tone, useToast } from "../ui/kit";
+import { Button, Empty, Notice, Query, QuoteStatus, Section, Stat, Stats, Titre, VerdictText, cx, tone, useToast } from "../ui/kit";
 
 export const useAsset = (symbol: string | undefined) => useQuery({ queryKey: ["asset", symbol], enabled: !!symbol, queryFn: () => api<AssetDetail>("/assets/" + sym(symbol!)), refetchInterval: 60_000 });
 
 export default function AssetPage() {
   const { symbol = "" } = useParams();
   const q = useAsset(symbol);
-  return <div className="mx-auto max-w-6xl px-4 pb-10 pt-4 lg:px-8"><Query q={q} rows={7}>{(a) => <Detail a={a} />}</Query></div>;
+  return <div className="mx-auto max-w-6xl px-5 pb-10 pt-5 lg:px-8"><Query q={q} rows={7}>{(a) => <Detail a={a} />}</Query></div>;
 }
 function Detail({ a }: { a: AssetDetail }) {
   const qc = useQueryClient(), toast = useToast();
@@ -26,14 +26,14 @@ function Detail({ a }: { a: AssetDetail }) {
   return (
     <>
       <header className="mb-4 flex items-start justify-between gap-3">
-        <div className="min-w-0"><h1 className="break-words">{a.name}</h1><p className="text-brume">{a.symbol}, {MARKETS[a.market]}{a.exchange && a.exchange !== "Indice" ? `, ${a.exchange}` : ""}</p></div>
+        <div className="min-w-0"><Titre>{a.name}</Titre><p className="text-brume">{a.symbol}, {MARKETS[a.market]}{a.exchange && a.exchange !== "Indice" ? `, ${a.exchange}` : ""}</p></div>
         <button type="button" aria-pressed={a.favorite} aria-label={a.favorite ? "Retirer des favoris" : "Ajouter aux favoris"} disabled={fav.isPending} onClick={() => fav.mutate()} className={cx("-mr-2 grid size-11 shrink-0 place-items-center", a.favorite ? "text-ambre" : "text-brume")}><Star size={22} fill={a.favorite ? "currentColor" : "none"} /></button>
       </header>
-      <p className="chiffre text-[36px] font-semibold leading-none">{quote ? <Flash value={quote.price}><Roll text={price(quote.price, quote.currency)} /></Flash> : "Aucun prix"}{quote?.change != null && <span className={cx("ml-3 text-[18px] font-medium", tone(quote.change))}>{pct(quote.change)}</span>}</p>
+      <p className="titre text-[50px] font-medium leading-none">{quote ? <Flash value={quote.price}><Roll text={price(quote.price, quote.currency)} /></Flash> : "Aucun prix"}{quote?.change != null && <span className={cx("chiffre mt-2 block text-[18px] font-semibold tracking-normal", tone(quote.change))}>{pct(quote.change)}</span>}</p>
       <p className="mb-4 mt-2 text-[14px]"><QuoteStatus q={quote} long /></p>
       {a.provider_error && <Notice kind="warn">Le fournisseur ne répond pas : {a.provider_error}. Le dernier prix connu reste affiché avec son heure.</Notice>}
-      {a.tradable ? <div className="mb-5 flex gap-3"><Link to={`/ordre?symbole=${sym(a.symbol)}`} className="inline-flex min-h-12 flex-1 items-center justify-center rounded-lg bg-emeraude px-4 font-semibold text-nuit sm:flex-none sm:px-10">Acheter</Link>
-        {a.position && <Link to={`/ordre?symbole=${sym(a.symbol)}&sens=sell`} className="inline-flex min-h-12 flex-1 items-center justify-center rounded-lg bg-relief px-4 font-medium sm:flex-none sm:px-10">Vendre</Link>}</div>
+      {a.tradable ? <div className="mb-5 flex gap-3"><Link to={`/ordre?symbole=${sym(a.symbol)}`} className="inline-flex min-h-12 flex-1 items-center justify-center nacre reflet rounded-full px-4 font-semibold text-nuit transition-transform active:scale-[.96] sm:flex-none sm:px-10">Acheter</Link>
+        {a.position && <Link to={`/ordre?symbole=${sym(a.symbol)}&sens=sell`} className="inline-flex min-h-12 flex-1 items-center justify-center verre rounded-full px-4 font-medium transition-transform active:scale-[.96] sm:flex-none sm:px-10">Vendre</Link>}</div>
         : <p className="mb-5 max-w-prose text-[14px] text-brume">Un indice ne s'achète pas directement. Cherchez un ETF qui le suit pour investir dessus.</p>}
       <ChartPanel a={a} />
       <div className="mt-8 lg:grid lg:grid-cols-2 lg:gap-10">
@@ -48,11 +48,15 @@ function Detail({ a }: { a: AssetDetail }) {
     </>
   );
 }
+function Score({ v }: { v: number }) {
+  const C = 2 * Math.PI * 40;
+  return <span className="relative grid size-24 shrink-0 place-items-center"><svg viewBox="0 0 92 92" className="absolute inset-0 -rotate-90" aria-hidden><defs><linearGradient id="sc"><stop stopColor="#b9ecd9" /><stop offset=".5" stopColor="#f3e6cf" /><stop offset="1" stopColor="#f2c6cf" /></linearGradient></defs><circle cx="46" cy="46" r="40" fill="none" stroke="#211e1d" strokeWidth="5" /><g strokeDasharray={`${(C * v) / 100} ${C}`}><circle cx="46" cy="46" r="40" fill="none" stroke="url(#sc)" strokeWidth="5" strokeLinecap="round" /></g></svg><span className="titre text-[38px] font-medium leading-none"><Roll text={String(Math.round(v))} /></span></span>;
+}
 function AnalysisView({ x, ccy }: { x: Analysis; ccy: string }) {
   const i = x.indicators;
   return (
     <>
-      <div className="flex items-end gap-4 py-3"><span className="chiffre text-[44px] font-semibold leading-none"><Roll text={String(Math.round(x.score))} /></span><span className="pb-1"><b className="font-medium"><VerdictText v={x.verdict} /></b><span className="block text-[13px] text-brume">{REGIMES[x.regime]}, analysé {ago(x.created_at)}</span></span></div>
+      <div className="flex items-center gap-4 py-4"><Score v={x.score} /><span><b className="text-[18px] font-semibold"><VerdictText v={x.verdict} /></b><span className="block text-[13px] text-brume">{REGIMES[x.regime]}, analysé {ago(x.created_at)}</span></span></div>
       <ul className="mb-5">{x.components.map((c) => (
         <li key={c.label} className="py-2"><div className="flex justify-between gap-3 text-[14px]"><span>{c.label}</span><span className="chiffre text-brume">{!c.max && c.points > 0 && "+"}{num(c.points, c.max ? 0 : 1)}{c.max ? ` / ${c.max}` : ""}</span></div>
           {c.max > 0 && <div className="my-1"><Bar value={c.points / c.max} /></div>}

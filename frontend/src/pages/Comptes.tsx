@@ -3,6 +3,7 @@ import { Copy } from "lucide-react";
 import { useState } from "react";
 import { api, del, post, put } from "../lib/api";
 import { ago, date } from "../lib/format";
+import { Cercle } from "../ui/scenes";
 import { Button, Empty, Field, Notice, Page, Query, Section, Sheet, Toggle, useToast } from "../ui/kit";
 
 interface Member { id: number; email: string; name: string; role: string; google: boolean; created_at: string; last_login_at: string | null; ai_enabled: boolean }
@@ -19,13 +20,13 @@ export default function Comptes() {
   const remove = useMutation({ mutationFn: (m: Member) => del(`/members/${m.id}`), ...opt("Compte supprimé"), onSettled: () => setGone(null) });
   const link = async (url: string) => { const data = { title: "NEXTRADE AI", url }; if (navigator.share) return navigator.share(data).catch(() => {}); await navigator.clipboard.writeText(url); toast("Adresse copiée"); };
   return (
-    <Page title="Comptes">
+    <Page title="Comptes" scene={<Cercle names={(q.data?.members ?? []).map((m) => m.name || m.email)} />}>
       <Query q={q}>{(d) => <div className="lg:grid lg:grid-cols-2 lg:gap-12"><div>
         {!d.google_enabled && <Setup d={d} />}
         <Section title="Inviter quelqu'un">
           <p className="max-w-prose py-3 text-[14px] text-brume">Chaque personne a son propre capital virtuel de 1 000 €, ses positions et ses réglages. Dans l'application, personne ne voit ceux des autres, vous compris.</p>
           <form onSubmit={(e) => { e.preventDefault(); invite.mutate(); }}><Field label="Son adresse Google" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="prenom@gmail.com" autoCapitalize="none" /><Button type="submit" kind="main" busy={invite.isPending}>Autoriser cette adresse</Button></form>
-          <p className="mt-3 text-[14px] text-brume">Aucun message n'est envoyé : donnez-lui ensuite l'adresse du site. <button type="button" className="text-emeraude" onClick={() => link(d.origin)}>Partager l'adresse</button></p>
+          <p className="mt-3 text-[14px] text-brume">Aucun message n'est envoyé : donnez-lui ensuite l'adresse du site. <button type="button" className="text-perle" onClick={() => link(d.origin)}>Partager l'adresse</button></p>
         </Section>
         <Section title="Accès"><Toggle label="Ouvrir à tous" detail={`Toute personne ayant l'adresse du site pourra créer un compte avec Google, jusqu'à ${d.access.max_members} membres`} checked={d.access.open} disabled={access.isPending} onChange={(open) => access.mutate({ ...d.access, open })} /></Section>
       </div><div>
@@ -38,7 +39,7 @@ export default function Comptes() {
 }
 function Setup({ d }: { d: Data }) {
   const toast = useToast();
-  const Copied = ({ v }: { v: string }) => <button type="button" className="mt-1 flex min-h-11 w-full items-center justify-between gap-3 rounded-lg bg-nuit px-3 text-left" onClick={() => navigator.clipboard.writeText(v).then(() => toast("Copié"), () => toast("Copie impossible : sélectionnez le texte", true))}><span className="chiffre break-all">{v}</span><Copy size={17} className="shrink-0 text-emeraude" aria-label="Copier" /></button>;
+  const Copied = ({ v }: { v: string }) => <button type="button" className="mt-1 flex min-h-11 w-full items-center justify-between gap-3 rounded-2xl bg-nuit px-3.5 text-left" onClick={() => navigator.clipboard.writeText(v).then(() => toast("Copié"), () => toast("Copie impossible : sélectionnez le texte", true))}><span className="chiffre break-all">{v}</span><Copy size={17} className="shrink-0 text-perle" aria-label="Copier" /></button>;
   return (
     <Notice kind="warn">
       <p className="mb-2 font-medium">La connexion avec Google n'est pas encore branchée</p>

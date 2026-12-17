@@ -7,6 +7,7 @@ import { useQuote } from "../lib/live";
 import type { AssetDetail, Check, Portfolio, Trade } from "../lib/types";
 import { useAsset } from "./Asset";
 import { AssetPicker } from "./Charts";
+import { Eclat } from "../ui/scenes";
 import { Button, Checks, Failure, Field, Notice, Page, Query, QuoteStatus, Section, Segmented, Stat, Stats } from "../ui/kit";
 
 interface Preview { approved: boolean; reason: string; checks: Check[]; price: number; fill_price: number; currency: string; amount_eur: number; qty: number | null; fee_eur: number; atr: number | null; provider: string; as_of: string; realtime: boolean }
@@ -15,7 +16,7 @@ export default function OrderPage() {
   const symbol = params.get("symbole");
   const q = useAsset(symbol ?? undefined);
   return (
-    <Page title="Acheter / Vendre" aside={symbol && <button type="button" className="min-h-11 text-emeraude" onClick={() => setParams({})}>Changer d'actif</button>}>
+    <Page title="Acheter / Vendre" aside={symbol && <button type="button" className="min-h-11 text-perle" onClick={() => setParams({})}>Changer d'actif</button>}>
       {!symbol ? <AssetPicker label="Que voulez-vous acheter ou vendre ?" tradable onPick={(a) => setParams({ symbole: a.symbol })} /> : <Query q={q}>{(a) => <Form key={a.symbol} a={a} side0={params.get("sens") === "sell" && a.position ? "sell" : "buy"} />}</Query>}
     </Page>
   );
@@ -40,9 +41,9 @@ function Form({ a, side0 }: { a: AssetDetail; side0: "buy" | "sell" }) {
   const cash = pf.data?.cash ?? 0;
   if (go.data) {
     const t = go.data;
-    return <div><h2 className="mb-1 text-[20px]">{t.side === "buy" ? "Achat virtuel exécuté" : "Vente virtuelle exécutée"}</h2><p className="mb-3 text-brume">{num(t.qty, 8)} {a.name} à {price(t.fill_price, t.currency)}</p>
+    return <div className="mx-auto max-w-xl"><Eclat /><h2 className="titre mb-1 text-center text-[30px] font-medium">{t.side === "buy" ? "Achat virtuel exécuté" : "Vente virtuelle exécutée"}</h2><p className="mb-3 text-center text-brume">{num(t.qty, 8)} {a.name} à {price(t.fill_price, t.currency)}</p>
       <Stats><Stat label={t.side === "buy" ? "Montant investi" : "Montant reçu avant frais"}>{eur(t.notional_eur)}</Stat><Stat label="Frais">{eur(t.fee_eur)}</Stat><Stat label="Coût du slippage">{eur(t.slippage_eur)}</Stat>{t.realized_pnl_eur != null && <Stat label="Résultat net">{eur(t.realized_pnl_eur, true)}</Stat>}</Stats>
-      <div className="mt-4 flex gap-3"><Link to="/portefeuille" className="inline-flex min-h-11 items-center rounded-lg bg-emeraude px-5 font-semibold text-nuit">Voir le portefeuille</Link><Button onClick={() => go.reset()}>Nouvel ordre</Button></div></div>;
+      <div className="mt-5 flex justify-center gap-3"><Link to="/portefeuille" className="inline-flex min-h-11 items-center nacre reflet rounded-full px-5 font-semibold text-nuit">Voir le portefeuille</Link><Button onClick={() => go.reset()}>Nouvel ordre</Button></div></div>;
   }
   const err = go.error as ApiError | null;
   return (
@@ -58,7 +59,7 @@ function Form({ a, side0 }: { a: AssetDetail; side0: "buy" | "sell" }) {
           : <div className="mb-5"><p className="mb-1 text-[14px] text-brume">Part de la position à vendre</p><Segmented label="Part" value={fraction} onChange={setFraction} options={[["0.25", "25 %"], ["0.5", "50 %"], ["0.75", "75 %"], ["1", "Tout"]]} /></div>}</div>
       </div>
       <div>
-        <Section title="Contrôle du risque" aside={pv.data && <button type="button" className="min-h-11 text-[14px] text-emeraude" onClick={() => setFull(!full)}>{full ? "Masquer le détail" : "Voir les contrôles"}</button>}>
+        <Section title="Contrôle du risque" aside={pv.data && <button type="button" className="min-h-11 text-[14px] text-perle" onClick={() => setFull(!full)}>{full ? "Masquer le détail" : "Voir les contrôles"}</button>}>
           {bad ? <p className="py-3 text-brume">{bad} pour voir le coût et les contrôles.</p> : pv.error ? <div className="pt-3"><Failure error={pv.error} retry={() => pv.refetch()} /></div> : !pv.data ? <p className="py-3 text-brume">Calcul du coût et des risques</p> : <>
             <Stats><Stat label="Prix d'exécution estimé">{price(pv.data.fill_price, pv.data.currency)}</Stat>{pv.data.qty != null && <Stat label="Quantité">{num(pv.data.qty, 6)}</Stat>}<Stat label="Montant">{eur(pv.data.amount_eur)}</Stat><Stat label="Frais">{eur(pv.data.fee_eur)}</Stat></Stats>
             <p className="mb-2 text-[13px] text-brume">Prix {pv.data.realtime ? "en direct" : "différé"} de {PROVIDERS[pv.data.provider]}, {dateTime(pv.data.as_of)}.</p>

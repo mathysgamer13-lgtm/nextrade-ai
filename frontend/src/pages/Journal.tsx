@@ -5,12 +5,13 @@ import { api, sym } from "../lib/api";
 import { REGIMES, STRATS, dateTime } from "../lib/format";
 import type { Regime, Verdict } from "../lib/types";
 import { DecisionRow, type Decision } from "./Auto";
+import { Collier, RGB } from "../ui/scenes";
 import { Button, Empty, Failure, Page, Segmented, Skeleton, VerdictText } from "../ui/kit";
 
 interface Mem { id: number; at: string; kind: string; title: string; detail: string; symbol: string }
 interface Ana { id: number; at: string; symbol: string; name: string; score: number; verdict: Verdict; regime: Regime; strategy: string }
 const KINDS: [string, string][] = [["memory", "Tout"], ["learning", "Apprentissage"], ["decisions", "Décisions"], ["analyses", "Analyses"], ["error", "Erreurs"], ["params", "Réglages"], ["incident", "Incidents"]];
-const COLOR: Record<string, string> = { learning: "bg-emeraude", error: "bg-corail", incident: "bg-ambre", params: "bg-brume", trade: "bg-papier" };
+const COLOR: Record<string, string> = { learning: "bg-ambre", error: "bg-corail", incident: "bg-lilas", params: "bg-brume", trade: "bg-papier" };
 const VIDE: Record<string, string> = { learning: "Aucune séance d'apprentissage pour l'instant.", error: "Aucune erreur relevée.", incident: "Aucune interruption ni panne de données.", params: "Aucun changement de réglage.", decisions: "Aucune décision d'achat ou de vente.", analyses: "Aucune analyse en mémoire.", memory: "La mémoire se remplira dès le premier cycle." };
 
 export default function Journal() {
@@ -22,7 +23,7 @@ export default function Journal() {
   });
   const rows = q.data?.pages.flat() ?? [];
   return (
-    <Page title="Journal d'apprentissage">
+    <Page title="Journal d'apprentissage" scene={<Collier label="Derniers événements" beads={rows.slice(0, 60).map((r) => ({ c: "score" in r && !("side" in r) ? RGB.lilas : "side" in r ? (r.outcome === "executed" ? RGB.gain : r.outcome === "rejected" ? RGB.perte : RGB.gris) : ({ learning: RGB.or, error: RGB.perte, incident: RGB.rose, params: RGB.gris, trade: RGB.clair } as Record<string, string>)[r.kind] ?? RGB.gris, full: true, r: 5.5 }))} />}>
       <Segmented label="Type d'entrée" value={tab} onChange={setTab} options={KINDS} />
       <div className="mt-2 max-w-3xl">
         {q.error ? <Failure error={q.error} retry={() => q.refetch()} /> : q.isPending ? <Skeleton rows={7} /> : !rows.length ? <Empty>{VIDE[tab]}</Empty> : tab === "decisions" ? (rows as Decision[]).map((d) => <DecisionRow key={d.id} d={d} />)

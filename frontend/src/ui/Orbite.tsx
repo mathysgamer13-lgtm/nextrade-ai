@@ -4,13 +4,13 @@ import { STRATS, eur, pct } from "../lib/format";
 import { useActs, useOnAct } from "../lib/live";
 import type { Act, Position } from "../lib/types";
 import { moving } from "./motion";
-import { cx } from "./kit";
+import { Perle } from "./Perle";
 
 /** Le portefeuille vu comme un système : l'IA au centre, ses positions autour.
  *  Taille d'une bulle : sa part du capital. Couleur : gain ou perte. Trait lumineux : l'actif que le moteur vient réellement d'analyser. */
 interface Ball { x: number; y: number; vx: number; vy: number; r: number; hold: boolean }
 interface Ping { a: number; born: number; label: string; color: string; hit?: string }
-const GREEN = [31, 194, 139], RED = [242, 125, 118], GREY = [147, 167, 193];
+const GREEN = [116, 226, 180], RED = [255, 130, 113], GREY = [167, 159, 153];
 const short = (s: string) => s.replace(/(USDT|=X|=F)$/, "").replace(/^\^/, "").replace(/\..*$/, "").slice(0, 7);
 const one = (x: number) => { const v = Math.round(x * 1000) / 10; return `${v > 0 ? "+" : ""}${(v || 0).toFixed(1).replace(".", ",")} %`; };
 const hash = (s: string) => { let h = 7; for (const c of s) h = (h * 31 + c.charCodeAt(0)) % 9973; return h / 9973; };
@@ -20,19 +20,19 @@ function tint(p: number) {
   return GREY.map((g, i) => Math.round(g + (t[i] - g) * k)).join(" ");
 }
 
-export function Orbite({ positions, cash, equity, ai, running, height = 340 }: { positions: Position[]; cash: number; equity: number; ai: boolean; running: boolean; height?: number }) {
+export function Orbite({ positions, cash, equity, ai, running, mood, height = 400 }: { positions: Position[]; cash: number; equity: number; ai: boolean; running: boolean; mood: number; height?: number }) {
   const box = useRef<HTMLDivElement>(null), canvas = useRef<HTMLCanvasElement>(null), nodes = useRef(new Map<string, HTMLButtonElement>());
   const balls = useRef(new Map<string, Ball>()), pings = useRef<Ping[]>([]), queue = useRef<Act[]>([]);
   const [w, setW] = useState(0);
   const nav = useNavigate();
   const acts = useActs();
   const last = acts.at(-1);
-  const CORE = 46;
+  const CORE = 60;
 
   const radius = useMemo(() => {
     const total = positions.reduce((a, p) => a + Math.max(p.weight, 0.005), 0) || 1;
-    const room = Math.max(1, w * height * 0.27);
-    return new Map(positions.map((p) => [p.symbol, Math.min(62, Math.max(27, Math.sqrt((room * Math.max(p.weight, 0.005)) / Math.max(total, 0.55) / Math.PI)))]));
+    const room = Math.max(1, w * height * 0.21);
+    return new Map(positions.map((p) => [p.symbol, Math.min(60, Math.max(26, Math.sqrt((room * Math.max(p.weight, 0.005)) / Math.max(total, 0.55) / Math.PI)))]));
   }, [positions, w, height]);
   const live = useRef({ radius, w, ai, running });
   live.current = { radius, w, ai, running };
@@ -83,11 +83,11 @@ export function Orbite({ positions, cash, equity, ai, running, height = 340 }: {
       // Fils entre l'IA et les positions qu'elle gère.
       for (const [k, b] of balls.current) {
         const el = nodes.current.get(k);
-        g.strokeStyle = el?.dataset.auto ? "rgb(31 194 139 / .22)" : "rgb(147 167 193 / .16)"; g.lineWidth = 1; g.beginPath(); g.moveTo(cx0, cy0); g.lineTo(b.x, b.y); g.stroke();
+        g.strokeStyle = el?.dataset.auto ? "rgb(116 226 180 / .22)" : "rgb(167 159 153 / .16)"; g.lineWidth = 1; g.beginPath(); g.moveTo(cx0, cy0); g.lineTo(b.x, b.y); g.stroke();
       }
       if (ai && anim) {
         const p = (t / (running ? 1100 : 3600)) % 1;
-        g.strokeStyle = `rgb(31 194 139 / ${0.4 * (1 - p)})`; g.lineWidth = 1.5; g.beginPath(); g.arc(cx0, cy0, CORE + 4 + p * (running ? 60 : 26), 0, 7); g.stroke();
+        g.strokeStyle = `rgb(116 226 180 / ${0.4 * (1 - p)})`; g.lineWidth = 1.5; g.beginPath(); g.arc(cx0, cy0, CORE + 4 + p * (running ? 60 : 26), 0, 7); g.stroke();
       }
       pings.current = pings.current.filter((p) => t - p.born < 2000);
       for (const p of pings.current) {
@@ -100,7 +100,7 @@ export function Orbite({ positions, cash, equity, ai, running, height = 340 }: {
         if (hit) { g.strokeStyle = `rgb(${p.color} / ${fade})`; g.lineWidth = 2; g.beginPath(); g.arc(hit.x, hit.y, hit.r + 3 + k * 10, 0, 7); g.stroke(); continue; }
         if (go < 1) continue;
         g.fillStyle = `rgb(${p.color} / ${fade})`; g.beginPath(); g.arc(x1, y1, 3, 0, 7); g.fill();
-        g.font = "600 12px 'IBM Plex Sans Condensed', sans-serif"; g.textAlign = x1 > cx0 ? "right" : "left"; g.textBaseline = y1 > cy0 ? "bottom" : "top";
+        g.font = "600 12px 'Hanken Grotesk', sans-serif"; g.textAlign = x1 > cx0 ? "right" : "left"; g.textBaseline = y1 > cy0 ? "bottom" : "top";
         g.fillText(p.label, x1 + (x1 > cx0 ? -8 : 8), y1 + (y1 > cy0 ? -4 : 4));
       }
     };
@@ -112,7 +112,7 @@ export function Orbite({ positions, cash, equity, ai, running, height = 340 }: {
         // Point d'arrivée propre à l'actif, décalé s'il tomberait sous une bulle.
         let dir = hash(a.symbol) * Math.PI * 2;
         for (let i = 0; i < 24 && [...balls.current.values()].some((b) => Math.hypot(cx0 + Math.cos(dir) * (w / 2 - 22) - b.x, cy0 + Math.sin(dir) * (height / 2 - 16) - b.y) < b.r + 26); i++) dir += 0.26;
-        pings.current.push({ a: dir, born: t, label: `${short(a.symbol)} ${Math.round(a.data.score ?? 0)}`, color: v === "buy" ? "31 194 139" : v === "watch" ? "230 184 74" : "147 167 193", hit: balls.current.has(a.symbol) ? a.symbol : undefined });
+        pings.current.push({ a: dir, born: t, label: `${short(a.symbol)} ${Math.round(a.data.score ?? 0)}`, color: v === "buy" ? "116 226 180" : v === "watch" ? "240 201 135" : "167 159 153", hit: balls.current.has(a.symbol) ? a.symbol : undefined });
       }
       step(); place(); draw(t);
       raf = requestAnimationFrame(frame);
@@ -150,7 +150,7 @@ export function Orbite({ positions, cash, equity, ai, running, height = 340 }: {
     };
   };
   const handlers = useMemo(() => new Map(positions.map((p) => [p.symbol, drag(p.symbol)])), [positions.map((p) => p.symbol).join()]);
-  const invested = Math.min(1, Math.max(0, 1 - cash / (equity || 1))), C = 2 * Math.PI * 43;
+  const invested = Math.min(1, Math.max(0, 1 - cash / (equity || 1))), C = 2 * Math.PI * 62;
   const said = last && (last.kind === "analysis" ? `${last.title}, score ${Math.round(last.data.score ?? 0)}` : last.title);
   return (
     <div>
@@ -162,18 +162,18 @@ export function Orbite({ positions, cash, equity, ai, running, height = 340 }: {
             <button key={p.symbol} type="button" data-auto={p.managed_by === "auto" || undefined} ref={(el) => { if (el) nodes.current.set(p.symbol, el); else nodes.current.delete(p.symbol); }} {...handlers.get(p.symbol)}
               aria-label={`${p.name}, ${eur(p.value)}, ${pct(p.pnl_pct)}${p.strategy ? `, ${STRATS[p.strategy]}` : ""}`}
               className="chiffre absolute left-0 top-0 grid touch-pan-y cursor-grab place-content-center rounded-full border text-center leading-tight transition-colors duration-700 active:cursor-grabbing"
-              style={{ width: r * 2, height: r * 2, color: `rgb(${c})`, borderColor: `rgb(${c} / .75)`, background: `radial-gradient(circle at 32% 26%, rgb(${c} / .42), rgb(${c} / .13) 62%), #0d1b2e` }}>
+              style={{ width: r * 2, height: r * 2, color: `rgb(${c})`, borderColor: `rgb(${c} / .6)`, background: `radial-gradient(circle at 30% 22%, rgb(255 255 255 / .22), transparent 34%), radial-gradient(circle at 70% 92%, rgb(${c} / .38), transparent 55%), radial-gradient(circle at 50% 50%, transparent 45%, rgb(${c} / .22)), #0c0b0b`, boxShadow: `0 10px 30px rgb(0 0 0 / .5), inset 0 0 14px rgb(${c} / .25)` }}>
               <span className="font-semibold text-papier" style={{ fontSize: Math.max(11, Math.min(17, r * 0.34)) }}>{p.market === "commodity" && p.name.length < 9 ? p.name : short(p.symbol)}</span>
               <span style={{ fontSize: Math.max(11, Math.min(15, r * 0.3)) }}>{one(p.pnl_pct)}</span>
             </button>
           );
         })}
-        <button type="button" onClick={() => nav("/direct")} aria-label={`IA ${ai ? "active" : "suspendue"}, ${eur(cash)} disponibles. Voir ce qu'elle fait`} className="absolute left-1/2 top-1/2 grid size-23 -translate-x-1/2 -translate-y-1/2 place-content-center rounded-full bg-nuit text-center active:scale-95">
-          <svg viewBox="0 0 92 92" className="absolute inset-0 -rotate-90" aria-hidden><circle cx="46" cy="46" r="43" fill="none" stroke="#1f3450" strokeWidth="4" /><circle cx="46" cy="46" r="43" fill="none" stroke={ai ? "#1fc28b" : "#93a7c1"} strokeWidth="4" strokeLinecap="round" strokeDasharray={`${C * invested} ${C}`} className="transition-[stroke-dasharray] duration-1000" /></svg>
-          <span className={cx("text-[19px] font-semibold leading-none", ai ? "text-emeraude" : "text-brume")}>IA</span><span className="chiffre mt-1 text-[12px] leading-none text-brume">{eur(cash)}<br />libres</span>
+        <button type="button" onClick={() => nav("/direct")} aria-label={`IA ${ai ? "active" : "suspendue"}, ${eur(cash)} disponibles. Voir ce qu'elle fait`} className="absolute left-1/2 top-1/2 grid -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full transition-transform duration-300 active:scale-90">
+          <Perle size={158} energy={running ? 1 : ai ? 0.28 : 0.04} mood={mood} />
+          <svg viewBox="0 0 128 128" className="absolute size-32 -rotate-90" aria-hidden><defs><linearGradient id="or"><stop stopColor="#b9ecd9" /><stop offset=".5" stopColor="#f3e6cf" /><stop offset="1" stopColor="#f2c6cf" /></linearGradient></defs><circle cx="64" cy="64" r="62" fill="none" stroke="#302c2a" strokeWidth="1.5" /><circle cx="64" cy="64" r="62" fill="none" stroke="url(#or)" strokeWidth="2.5" strokeLinecap="round" strokeDasharray={`${C * invested} ${C}`} className="transition-[stroke-dasharray] duration-1000" /></svg>
         </button>
       </div>
-      <p className="flex h-6 items-center justify-center gap-2 px-4 text-[13px] text-brume" aria-live="off"><span key={last?.k} className="souffle truncate">{said ?? (ai ? "L'IA attend son prochain passage" : "IA suspendue, analyses en continu")}</span></p>
+      <p className="flex h-6 items-center justify-center gap-2 px-4 text-[14px] text-brume" aria-live="off"><span key={last?.k} className="souffle truncate">{said ?? (ai ? "L'IA attend son prochain passage" : "IA suspendue, analyses en continu")}</span></p>
     </div>
   );
 }

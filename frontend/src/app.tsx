@@ -6,7 +6,8 @@ import { ApiError, api } from "./lib/api";
 import { ago, eur, pct, setHidden } from "./lib/format";
 import { startLive, stopLive, useOnAct } from "./lib/live";
 import type { Act, AuthState, Engine, Preferences } from "./lib/types";
-import { Button, Notice, Skeleton, Toasts, cx, tone } from "./ui/kit";
+import { Button, Notice, Skeleton, Titre, Toasts, cx, tone } from "./ui/kit";
+import { Perle } from "./ui/Perle";
 import { setMotion } from "./ui/motion";
 
 const page = (f: () => Promise<{ default: ComponentType }>) => lazy(f);
@@ -48,15 +49,15 @@ function EngineRail() {
   const text = error ? (error as Error).message : !e ? "Connexion au serveur" : e.halted ? "Coupe-circuit déclenché" : e.state === "stopped" ? `Moteur arrêté, dernier cycle ${ago(e.last_cycle_at)}` : e.state === "never" ? "Premier cycle en attente"
     : e.data_suspended ? "Achats suspendus, données insuffisantes" : e.state === "running" ? "Analyse des marchés en cours" : `Dernier cycle ${ago(e.last_cycle_at)}`;
   return (
-    <div className="sticky top-0 z-30 border-b border-ligne bg-nuit/95 pt-[env(safe-area-inset-top)] backdrop-blur">
+    <div className="sticky top-0 z-30 bg-nuit/70 pt-[env(safe-area-inset-top)] backdrop-blur-xl">
       <div className="mx-auto flex h-11 max-w-6xl items-center gap-2.5 px-4 text-[13px] lg:px-8">
         <Link to={e?.halted ? "/risques" : "/serveur"} className="flex min-h-11 min-w-0 flex-1 items-center gap-2.5">
           <span aria-hidden className={cx("size-2 shrink-0 rounded-full", bad ? "bg-corail" : warn ? "bg-ambre" : e ? "bg-emeraude" : "bg-ligne", e?.state === "running" && "animate-pulse")} />
           <span className="truncate text-brume">{text}</span>
         </Link>
         {e && <Link to="/auto" className={cx("flex min-h-11 items-center px-1 font-medium", e.ai_enabled && !e.halted ? "text-emeraude" : "text-brume")}>{e.ai_enabled ? "IA active" : "IA suspendue"}</Link>}
-        <Link to="/notifications" aria-label={unread ? `${unread} notifications non lues` : "Notifications"} className="relative -mr-2 grid size-11 place-items-center text-brume"><Bell key={unread ?? 0} size={19} className={unread ? "sonne" : undefined} />
-          {!!unread && <span key={unread} className="bulle chiffre absolute right-0.5 top-1 min-w-4.5 rounded-full bg-emeraude px-1 text-center text-[11px] font-semibold leading-4.5 text-nuit">{unread > 99 ? "99" : unread}</span>}</Link>
+        <Link to="/notifications" aria-label={unread ? `${unread} notifications non lues` : "Notifications"} className="relative -mr-2 grid size-11 place-items-center text-brume"><Bell key={`c${unread ?? 0}`} size={19} className={unread ? "sonne" : undefined} />
+          {!!unread && <span key={unread} className="bulle chiffre absolute right-0.5 top-1 min-w-4.5 rounded-full nacre px-1 text-center text-[11px] font-semibold leading-4.5 text-nuit">{unread > 99 ? "99" : unread}</span>}</Link>
       </div>
       <CycleLine e={e} />
     </div>
@@ -72,7 +73,7 @@ function CycleLine({ e }: { e?: Engine }) {
     a.currentTime = done;
     return () => a.cancel();
   }, [e?.last_cycle_at, run]);
-  return <div aria-hidden className={cx("h-px", run && "balayage")}>{!run && e?.state === "ok" && <div ref={el} className="h-px origin-left bg-emeraude/70" />}</div>;
+  return <div aria-hidden className={cx("h-px bg-ligne/60", run && "balayage")}>{!run && e?.state === "ok" && <div ref={el} className="nacre h-px origin-left" />}</div>;
 }
 /** Annonce en haut de l'écran : un ordre vient d'être exécuté. Ferme aussitôt les données périmées. */
 function Announce() {
@@ -89,8 +90,8 @@ function Announce() {
   const buy = a.kind === "buy";
   return (
     <div role="status" className="pointer-events-none fixed inset-x-0 top-[calc(env(safe-area-inset-top)+3.4rem)] z-40 flex justify-center px-3">
-      <button key={a.k} type="button" onClick={() => { set(null); nav("/direct"); }} className="annonce pointer-events-auto flex w-full max-w-md items-center gap-3 rounded-2xl border border-ligne bg-relief p-3 text-left shadow-2xl shadow-black/50">
-        <span className={cx("grid size-10 shrink-0 place-items-center rounded-full", buy ? "bg-emeraude text-nuit" : "bg-papier text-nuit")}>{buy ? <ArrowDownLeft size={20} /> : <ArrowUpRight size={20} />}</span>
+      <button key={a.k} type="button" onClick={() => { set(null); nav("/direct"); }} className="annonce pointer-events-auto flex w-full max-w-md items-center gap-3 rounded-2xl verre bg-encre/90! p-3 text-left shadow-2xl shadow-black/70 backdrop-blur-xl">
+        <span className={cx("grid size-10 shrink-0 place-items-center rounded-full", buy ? "nacre text-nuit" : "bg-papier text-nuit")}>{buy ? <ArrowDownLeft size={20} /> : <ArrowUpRight size={20} />}</span>
         <span className="min-w-0 flex-1"><span className="block truncate font-medium">{a.title}</span><span className="block truncate text-[13px] text-brume">{a.detail}</span></span>
         <span className="chiffre shrink-0 text-right">{buy ? eur(a.data.amount) : <span className={tone(a.data.pnl)}>{eur(a.data.pnl, true)}<span className="block text-[13px]">{pct(a.data.pct)}</span></span>}</span>
       </button>
@@ -102,17 +103,17 @@ function Nav() {
   const { pathname } = useLocation();
   const inMenu = !TABS.includes(pathname);
   const at = inMenu ? 4 : TABS.indexOf(pathname);
-  const tab = "flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-[11px] transition-colors [&_svg]:transition-transform [&_svg]:duration-300 [&_svg]:ease-rebond active:[&_svg]:scale-80";
+  const tab = "relative flex min-h-13 flex-1 flex-col items-center justify-center gap-0.5 rounded-full text-[10.5px] font-medium transition-colors duration-300 [&_svg]:transition-transform [&_svg]:duration-300 [&_svg]:ease-rebond active:[&_svg]:scale-80";
   return (
     <>
-      <nav aria-label="Navigation principale" className="fixed inset-x-0 bottom-0 z-30 flex border-t border-ligne bg-nuit/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden">
-        <span aria-hidden className="absolute -top-px left-0 flex w-1/5 justify-center transition-transform duration-400 ease-vif" style={{ transform: `translateX(${at * 100}%)` }}><span className="h-0.5 w-9 rounded-full bg-emeraude" /></span>
-        {SCREENS.filter((s) => TABS.includes(s[0])).sort((a, b) => TABS.indexOf(a[0]) - TABS.indexOf(b[0])).map(([to, label, Icon]) => <NavLink key={to} to={to} end className={({ isActive }) => cx(tab, isActive ? "text-emeraude [&_svg]:-translate-y-0.5 [&_svg]:scale-110" : "text-brume")}><Icon size={22} />{label}</NavLink>)}
-        <NavLink to="/menu" className={cx(tab, inMenu ? "text-emeraude" : "text-brume")}><Menu size={22} />Menu</NavLink>
+      <nav aria-label="Navigation principale" className="fixed inset-x-3 bottom-[calc(.6rem+env(safe-area-inset-bottom)*.7)] z-30 flex rounded-full bg-encre/94 p-1.5 shadow-[0_18px_50px_rgb(0_0_0/.75),inset_0_0_0_1px_rgb(255_250_244/.1)] backdrop-blur-2xl lg:hidden">
+        <span aria-hidden className="absolute inset-y-1.5 left-1.5 w-[calc((100%-.75rem)/5)] transition-transform duration-600 ease-vif" style={{ transform: `translateX(${at * 100}%)` }}><span className="nacre moire block size-full rounded-full" /></span>
+        {SCREENS.filter((s) => TABS.includes(s[0])).sort((a, b) => TABS.indexOf(a[0]) - TABS.indexOf(b[0])).map(([to, label, Icon]) => <NavLink key={to} to={to} end className={({ isActive }) => cx(tab, isActive ? "text-nuit" : "text-brume")}><Icon size={22} />{label}</NavLink>)}
+        <NavLink to="/menu" className={cx(tab, inMenu ? "text-nuit" : "text-brume")}><Menu size={22} />Menu</NavLink>
       </nav>
       <nav aria-label="Navigation principale" className="sticky top-0 hidden h-dvh w-60 shrink-0 overflow-y-auto border-r border-ligne px-3 py-5 lg:block">
         <div className="mb-5 flex items-center gap-2.5 px-3 font-semibold"><img src="/icons/icon-192.png" alt="" className="size-7 rounded-md" />NEXTRADE AI</div>
-        {screens.map(([to, label, Icon]) => <NavLink key={to} to={to} end className={({ isActive }) => cx("flex min-h-10 items-center gap-3 rounded-lg px-3 text-[14px]", isActive ? "bg-relief text-papier" : "text-brume hover:text-papier")}><Icon size={18} />{label}</NavLink>)}
+        {screens.map(([to, label, Icon]) => <NavLink key={to} to={to} end className={({ isActive }) => cx("flex min-h-10 items-center gap-3 rounded-full px-3.5 text-[14px] transition-colors", isActive ? "nacre font-semibold text-nuit" : "text-brume hover:text-papier")}><Icon size={18} />{label}</NavLink>)}
       </nav>
     </>
   );
@@ -120,8 +121,10 @@ function Nav() {
 function MenuPage() {
   const screens = useScreens();
   useEffect(() => { document.title = "Menu · NEXTRADE AI"; }, []);
-  return <div className="px-4 pb-10 pt-4"><h1 className="mb-3">Menu</h1>{screens.filter((s) => !TABS.includes(s[0])).map(([to, label, Icon, d]) => (
-    <Link key={to} to={to} className="filet flex min-h-15 items-center gap-4 border-b py-2.5 active:bg-encre"><span className="text-emeraude"><Icon size={21} /></span><span><span className="block">{label}</span><span className="block text-[13px] text-brume">{d}</span></span></Link>))}</div>;
+  const list = screens.filter((s) => !TABS.includes(s[0]));
+  return <div className="px-5 pb-10 pt-5"><Titre className="mb-6">Menu</Titre><div className="grid grid-cols-2 gap-3">{list.map(([to, label, Icon, d], i) => (
+    <Link key={to} to={to} style={{ "--i": i } as React.CSSProperties} className={cx("tuile verre reflet flex min-h-36 flex-col justify-between rounded-[26px] p-4.5 transition-transform duration-300 active:scale-95", i === 0 && "col-span-2 min-h-28!")}>
+      <span className="text-perle"><Icon size={25} /></span><span><span className="block font-semibold leading-tight">{label}</span><span className="mt-1 block text-[13px] leading-snug text-brume">{d}</span></span></Link>))}</div></div>;
 }
 
 class Boundary extends Component<{ children: ReactNode }, { e: Error | null }> {
@@ -147,7 +150,7 @@ function UpdateBar() {
     }).catch(() => {});
     if (had) navigator.serviceWorker.addEventListener("controllerchange", () => location.reload());
   }, []);
-  return w && <div className="mx-auto max-w-6xl px-4 pt-3 lg:px-8"><Notice action={<button type="button" className="text-emeraude" onClick={() => w.postMessage("update")}>Mettre à jour</button>}>Une nouvelle version est prête.</Notice></div>;
+  return w && <div className="mx-auto max-w-6xl px-4 pt-3 lg:px-8"><Notice action={<button type="button" className="text-perle" onClick={() => w.postMessage("update")}>Mettre à jour</button>}>Une nouvelle version est prête.</Notice></div>;
 }
 
 function Shell({ prefs }: { prefs: Preferences }) {
@@ -159,25 +162,24 @@ function Shell({ prefs }: { prefs: Preferences }) {
     if (loc.pathname === "/" && prefs.start_page !== "/") nav(prefs.start_page, { replace: true });
     return () => { navigator.serviceWorker?.removeEventListener("message", go); stopLive(); };
   }, []);
-  // Le nouvel écran arrive du côté de l'onglet choisi.
-  const was = useRef(loc.pathname), side = useRef("0px");
-  if (was.current !== loc.pathname) {
-    const i = (p: string) => TABS.includes(p) ? TABS.indexOf(p) : p === "/menu" ? 4 : 5;
-    const d = i(loc.pathname) - i(was.current);
-    side.current = d > 0 ? "22px" : d < 0 ? "-22px" : "0px"; was.current = loc.pathname;
-  }
+  // Le nouvel écran s'ouvre en iris depuis l'endroit touché.
+  useEffect(() => {
+    const at = (e: PointerEvent) => { const s = document.documentElement.style; s.setProperty("--px", `${e.clientX - (innerWidth >= 960 ? 240 : 0)}px`); s.setProperty("--py", `${Math.max(0, e.clientY - 46)}px`); };
+    addEventListener("pointerdown", at, true);
+    return () => removeEventListener("pointerdown", at, true);
+  }, []);
   useLayoutEffect(() => { window.scrollTo(0, 0); }, [loc.pathname]);
   return (
     <div className="lg:flex">
       <Nav />
-      <div className="min-w-0 flex-1 pb-[calc(3.5rem+env(safe-area-inset-bottom))] lg:pb-0">
-        <EngineRail /><Announce /><UpdateBar />
-        <main key={loc.pathname} className="ecran" style={{ "--sens": side.current } as React.CSSProperties}><Boundary><Suspense fallback={<div className="mx-auto max-w-6xl p-4 pt-8 lg:px-8"><Skeleton /></div>}><Routes>
+      <div className="min-w-0 flex-1 relative pb-[calc(6.5rem+env(safe-area-inset-bottom))] lg:pb-0">
+        <div aria-hidden className="halo" /><EngineRail /><Announce /><UpdateBar />
+        <main key={loc.pathname} className="iris relative"><Boundary><Suspense fallback={<div className="mx-auto max-w-6xl p-4 pt-8 lg:px-8"><Skeleton /></div>}><Routes>
           <Route path="/" element={<Dashboard />} /><Route path="/marches" element={<Markets />} /><Route path="/recherche" element={<SearchPage />} /><Route path="/actif/:symbol" element={<AssetPage />} />
           <Route path="/graphiques" element={<Charts />} /><Route path="/portefeuille" element={<PortfolioPage />} /><Route path="/ordre" element={<OrderPage />} /><Route path="/auto" element={<Auto />} /><Route path="/direct" element={<Direct />} /><Route path="/lecons" element={<Lecons />} /><Route path="/comptes" element={<Comptes />} /><Route path="/brain" element={<Brain />} />
           <Route path="/journal" element={<Journal />} /><Route path="/strategies" element={<Strategies />} /><Route path="/backtest" element={<BacktestPage />} /><Route path="/risques" element={<Risk />} /><Route path="/historique" element={<HistoryPage />} />
           <Route path="/parametres" element={<SettingsPage />} /><Route path="/serveur" element={<Server />} /><Route path="/notifications" element={<Notifications />} /><Route path="/menu" element={<MenuPage />} />
-          <Route path="*" element={<div className="p-4"><h1 className="mb-3">Page introuvable</h1><Link to="/" className="text-emeraude">Revenir à l'accueil</Link></div>} />
+          <Route path="*" element={<div className="p-4"><h1 className="mb-3">Page introuvable</h1><Link to="/" className="text-perle">Revenir à l'accueil</Link></div>} />
         </Routes></Suspense></Boundary></main>
       </div>
     </div>
@@ -191,9 +193,9 @@ function Gate() {
   useEffect(() => { const t = setTimeout(() => setSlow(true), 3000); return () => clearTimeout(t); }, []);
   useEffect(() => { const out = () => { qc.clear(); qc.invalidateQueries({ queryKey: ["auth"] }); }; window.addEventListener("nt:deconnecte", out); return () => window.removeEventListener("nt:deconnecte", out); }, [qc]);
   if (!q.data) return (
-    <div className="grid min-h-dvh place-content-center gap-4 px-8 text-center"><img src="/icons/icon-192.png" alt="" className="mx-auto size-20 rounded-2xl" />
+    <div className="grid min-h-dvh place-content-center gap-4 px-8 text-center"><Perle size={190} energy={0.5} className="mx-auto" />
       {q.error ? <><p className="max-w-xs text-brume">{(q.error as Error).message}</p><Button onClick={() => q.refetch()} busy={q.isFetching}>Réessayer</Button></>
-        : slow && <p className="max-w-xs text-brume"><Activity size={16} className="mr-2 inline animate-pulse text-emeraude" />Le serveur gratuit se réveille. Cela peut prendre une minute.</p>}</div>
+        : slow && <p className="max-w-xs text-brume"><Activity size={16} className="mr-2 inline animate-pulse text-perle" />Le serveur gratuit se réveille. Cela peut prendre une minute.</p>}</div>
   );
   if (!q.data.authenticated) return <Suspense fallback={null}><Auth setup={q.data.needs_setup} google={q.data.google_enabled} /></Suspense>;
   const prefs = { ...DEFAULTS, ...q.data.preferences };

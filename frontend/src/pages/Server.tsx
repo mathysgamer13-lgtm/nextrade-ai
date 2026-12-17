@@ -4,6 +4,7 @@ import { api } from "../lib/api";
 import { PROVIDERS, ago, dateTime, duration, num, share } from "../lib/format";
 import { useLiveState } from "../lib/live";
 import type { Engine } from "../lib/types";
+import { Pouls } from "../ui/scenes";
 import { Empty, Notice, Page, Query, Section, Sheet, Stat, Stats, cx } from "../ui/kit";
 
 interface Run { id: number; started_at: string; finished_at: string | null; runner: string; trigger: string; status: string; gap_seconds: number | null; stats: { scan?: { analysed?: number; new?: number; bought?: string[]; sold?: string[]; failures?: string[] }; positions?: { checked?: number; closed?: string[] } }; error: string }
@@ -18,7 +19,7 @@ export default function Server() {
   const ws = useLiveState();
   const [run, setRun] = useState<Run | null>(null);
   return (
-    <Page title="Statut du serveur"><Query q={q}>{(d) => { const e = d.engine; return <>
+    <Page title="Serveur" scene={<Pouls runs={(q.data?.runs ?? []).map((r) => ({ v: r.stats.scan?.analysed ?? 0, ok: r.status === "ok" || r.status === "running" }))} />}><Query q={q}>{(d) => { const e = d.engine; return <>
       {e.state === "stopped" && <Notice kind="bad">Le moteur n'a pas tourné depuis {duration(e.age_seconds)}. Il se relance dès que le serveur se réveille, et rejoue les stops manqués.</Notice>}
       <Stats className="mb-6"><Stat label="Moteur" tone={e.state === "stopped" ? "text-corail" : e.state === "never" ? "text-ambre" : "text-emeraude"}>{{ ok: "En marche", running: "Analyse en cours", stopped: "Arrêté", never: "En attente" }[e.state]}</Stat><Stat label="Dernier cycle">{ago(e.last_cycle_at)}</Stat><Stat label="Disponibilité mesurée">{share(d.uptime_24h)}</Stat><Stat label="Cadence">{duration(e.interval_seconds)}</Stat></Stats>
       <p className="-mt-3 mb-6 max-w-prose text-[13px] text-brume">Part des tranches de 20 minutes ayant eu au moins un cycle sur 24 heures{d.measured_since && `, mesurée depuis le ${dateTime(d.measured_since)}`}. Un hébergement gratuit ne garantit pas 100 %.</p>

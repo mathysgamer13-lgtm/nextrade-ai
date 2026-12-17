@@ -5,6 +5,7 @@ import { MARKETS, dateTime } from "../lib/format";
 import { currentSubscription, disablePush, enablePush, isInstalled, isIOS, pushBlocker } from "../lib/push";
 import type { AllSettings, AuthState, Fee, Market, Preferences } from "../lib/types";
 import { useScreens, usePrefs } from "../app";
+import { Cadran } from "../ui/scenes";
 import { Button, Field, Notice, Page, Query, Section, Select, Sheet, Toggle, useToast } from "../ui/kit";
 
 const NOTIF: [string, string][] = [["opportunity", "Nouvelle opportunité détectée"], ["buy", "Achat virtuel"], ["sell", "Vente virtuelle"], ["stop_loss", "Stop Loss déclenché"], ["take_profit", "Take Profit déclenché"], ["volatility", "Forte volatilité"], ["connection", "Problème de données"], ["engine", "Arrêt ou reprise du moteur"], ["strategy", "Stratégie ou modèle validé"], ["risk", "Coupe-circuit"]];
@@ -20,7 +21,7 @@ export default function SettingsPage() {
   const logout = useMutation({ mutationFn: () => post("/auth/logout"), onSuccess: () => { qc.clear(); location.assign("/"); } });
   const set = (p: Partial<Preferences>) => savePrefs.mutate({ ...prefs, ...p });
   return (
-    <Page title="Paramètres"><div className="lg:grid lg:grid-cols-2 lg:gap-12"><div>
+    <Page title="Paramètres" scene={<Cadran follow />}><div className="lg:grid lg:grid-cols-2 lg:gap-12"><div>
       <Section title="Notifications"><Push /><Query q={st} rows={4}>{(s) => <>{NOTIF.map(([k, l]) => <Toggle key={k} label={l} checked={s.notify[k]} disabled={saveNotify.isPending} onChange={(v) => saveNotify.mutate({ ...s.notify, [k]: v })} />)}</>}</Query></Section></div><div>
       <Section title="Affichage"><div className="pt-3"><Select label="Écran d'ouverture" value={prefs.start_page} onChange={(e) => set({ start_page: e.target.value })}>{screens.map(([p, l]) => <option key={p} value={p}>{l}</option>)}</Select>
         <Select label="Intervalle des graphiques" value={prefs.chart_interval} onChange={(e) => set({ chart_interval: e.target.value as Preferences["chart_interval"] })}><option value="15m">15 minutes</option><option value="1h">1 heure</option><option value="4h">4 heures</option><option value="1d">1 jour</option></Select>
@@ -28,7 +29,7 @@ export default function SettingsPage() {
         <Toggle label="Animations" detail="À couper si l'affichage vous gêne ou si la batterie baisse vite" checked={prefs.motion} onChange={(v) => set({ motion: v })} /><Toggle label="Afficher les moyennes mobiles" checked={prefs.show_averages} onChange={(v) => set({ show_averages: v })} /><Toggle label="Masquer les montants" detail="Utile lorsque l'écran est visible par d'autres" checked={prefs.hide_amounts} onChange={(v) => set({ hide_amounts: v })} /></Section>
       <Section title="Simulation"><div className="flex flex-wrap gap-3 pt-3"><Button onClick={() => setSheet("fees")} disabled={!st.data}>Frais et slippage</Button><Button onClick={() => setSheet("reset")}>Remettre le portefeuille à zéro</Button></div></Section>
       <Section title="Compte"><p className="py-3">{auth.data?.name && <span className="block">{auth.data.name}</span>}<span className={auth.data?.name ? "text-brume" : ""}>{auth.data?.email}</span></p>
-        {auth.data?.google_linked ? <p className="mb-3 text-[14px] text-brume">Connexion avec Google active.</p> : auth.data?.google_enabled && <a href="/api/auth/google/start" className="mb-3 inline-flex min-h-11 items-center rounded-lg bg-papier px-4 font-semibold text-nuit">Lier mon compte Google</a>}
+        {auth.data?.google_linked ? <p className="mb-3 text-[14px] text-brume">Connexion avec Google active.</p> : auth.data?.google_enabled && <a href="/api/auth/google/start" className="mb-3 inline-flex min-h-11 items-center rounded-full bg-papier px-5 font-semibold text-nuit">Lier mon compte Google</a>}
         <div className="flex flex-wrap gap-3">{auth.data?.has_password && <Button onClick={() => setSheet("password")}>Changer le mot de passe</Button>}{auth.data?.role === "member" && <Button kind="outline" onClick={() => setSheet("delete")}>Supprimer mon compte</Button>}<Button onClick={() => logout.mutate()} busy={logout.isPending}>Se déconnecter</Button></div></Section>
       <Audit /></div></div>
       {sheet === "password" && <Password onClose={() => setSheet(null)} />}{sheet === "delete" && <Goodbye onClose={() => setSheet(null)} />}{sheet === "reset" && <Reset onClose={() => setSheet(null)} />}{sheet === "fees" && st.data && <FeesSheet fees={st.data.fees} onClose={() => setSheet(null)} />}

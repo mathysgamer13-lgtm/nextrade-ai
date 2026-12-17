@@ -1,7 +1,8 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { post } from "../lib/api";
-import { Button, Field, Notice } from "../ui/kit";
+import { Perle } from "../ui/Perle";
+import { Button, Field, Notice, Titre } from "../ui/kit";
 
 /** Motifs renvoyés par le serveur après un passage par Google. */
 const WHY: Record<string, string> = {
@@ -23,11 +24,11 @@ export default function Auth({ setup, google }: { setup: boolean; google: boolea
   }
   return (
     <div className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center px-6 py-10">
-      <div className="relative mb-7 size-20"><span aria-hidden className="onde" /><span aria-hidden className="onde [animation-delay:1.3s]" /><img src="/icons/icon-192.png" alt="" className="relative size-20 rounded-2xl" /></div>
-      <h1 className="mb-2">{setup ? "Créer votre accès" : "Connexion"}</h1>
+      <Perle size={250} energy={busy ? 1 : 0.35} className="mx-auto mb-4" />
+      <Titre className="mb-3">{setup ? "Créer votre accès" : "NEXTRADE"}</Titre>
       <p className="mb-6 text-brume">{setup ? "Cette instance n'appartient encore à personne. Le code d'installation est la valeur SETUP_TOKEN de votre serveur." : "Une IA gère un portefeuille virtuel sous vos yeux. Aucun ordre réel n'est jamais envoyé."}</p>
       {err && <Notice kind="bad">{err}</Notice>}
-      {google && !setup && <a href="/api/auth/google/start" onClick={() => setBusy(true)} className="mb-3 inline-flex min-h-13 items-center justify-center rounded-lg bg-papier px-4 font-semibold text-nuit transition-transform active:scale-[.97]">{busy && !pass ? "Ouverture de Google" : "Continuer avec Google"}</a>}
+      {google && !setup && <a href="/api/auth/google/start" onClick={() => setBusy(true)} className="mb-3 inline-flex min-h-13 items-center justify-center rounded-full bg-papier px-4 font-semibold text-nuit transition-transform active:scale-[.97]">{busy && !pass ? "Ouverture de Google" : "Continuer avec Google"}</a>}
       {pass ? <form onSubmit={submit} className={google && !setup ? "souffle mt-4" : undefined}>
         {setup && <Field label="Code d'installation" required autoComplete="off" autoCapitalize="none" {...bind("setup_token")} />}
         <Field label="Adresse e-mail" type="email" required autoComplete="username" {...bind("email")} />

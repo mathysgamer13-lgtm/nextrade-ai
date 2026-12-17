@@ -15,11 +15,11 @@ export default function ChartPanel({ a, height }: { a: AssetDetail; height?: num
   const live = useQuote(a.symbol, a.quote, a.provider);
   const ind = a.full_analysis?.indicators, pos = a.position;
   const levels: Level[] = [];
-  if (pos) levels.push({ price: pos.avg_price, label: "Achat", color: "#e8eff7" });
-  if (pos?.stop_loss) levels.push({ price: pos.stop_loss, label: "Stop", color: "#f27d76" });
-  if (pos?.take_profit) levels.push({ price: pos.take_profit, label: "Objectif", color: "#1fc28b" });
-  if (!pos && ind?.support) levels.push({ price: ind.support, label: "Support", color: "#93a7c1" });
-  if (!pos && ind?.resistance) levels.push({ price: ind.resistance, label: "Résistance", color: "#93a7c1" });
+  if (pos) levels.push({ price: pos.avg_price, label: "Achat", color: "#f6f1eb" });
+  if (pos?.stop_loss) levels.push({ price: pos.stop_loss, label: "Stop", color: "#ff8271" });
+  if (pos?.take_profit) levels.push({ price: pos.take_profit, label: "Objectif", color: "#74e2b4" });
+  if (!pos && ind?.support) levels.push({ price: ind.support, label: "Support", color: "#a79f99" });
+  if (!pos && ind?.resistance) levels.push({ price: ind.resistance, label: "Résistance", color: "#a79f99" });
   return (
     <div>
       <div className="flex flex-wrap justify-between gap-x-4">

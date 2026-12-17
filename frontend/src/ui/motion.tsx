@@ -28,14 +28,14 @@ export function Flash({ value, children, className }: { value: number | null | u
     const a = old.current;
     old.current = value;
     if (a == null || value == null || a === value || !moving()) return;
-    const c = value > a ? "31 194 139" : "242 125 118";
+    const c = value > a ? "116 226 180" : "255 130 113";
     el.current?.animate([{ backgroundColor: `rgb(${c} / .38)`, boxShadow: `0 0 0 4px rgb(${c} / .38)` }, { backgroundColor: `rgb(${c} / 0)`, boxShadow: `0 0 0 4px rgb(${c} / 0)` }], { duration: 900, easing: "ease-out" });
   }, [value]);
   return <span ref={el} className={"rounded-sm " + (className ?? "")}>{children}</span>;
 }
 
 /** Barre qui se remplit jusqu'à sa valeur. `from` : point d'origine, pour les barres qui partent du milieu. */
-export function Bar({ value, className = "bg-emeraude", track = "bg-relief", h = "h-1.5" }: { value: number; className?: string; track?: string; h?: string }) {
+export function Bar({ value, className = "nacre", track = "bg-relief", h = "h-1.5" }: { value: number; className?: string; track?: string; h?: string }) {
   const [w, set] = useState(moving() ? 0 : value);
   useEffect(() => { const id = requestAnimationFrame(() => set(value)); return () => cancelAnimationFrame(id); }, [value]);
   return <div className={`${h} ${track} overflow-hidden rounded-full`}><div className={`h-full origin-left rounded-full transition-transform duration-700 ease-[cubic-bezier(.2,.8,.2,1)] ${className}`} style={{ transform: `scaleX(${Math.min(1, Math.max(0, w))})` }} /></div>;

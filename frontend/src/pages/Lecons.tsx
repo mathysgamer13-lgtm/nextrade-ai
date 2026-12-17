@@ -5,6 +5,7 @@ import { api, sym } from "../lib/api";
 import { dateTime, duration, eur, num, pct, share } from "../lib/format";
 import { Empty, Page, Query, Section, Segmented, cx, tone } from "../ui/kit";
 import { Bar } from "../ui/motion";
+import { Balance } from "../ui/scenes";
 
 interface Strat { strategy: string; name: string; grp: string; group_name: string; n: number; days: number; mean: number | null; wins: number | null; adj: number; paused: boolean }
 interface Lesson { id: number; at: string; symbol: string; strategy_name: string; won: boolean; pnl_eur: number; ret: number; best: number | null; worst: number | null; hours: number; title: string; detail: string; action: string; after: number | null; pending: boolean }
@@ -13,8 +14,9 @@ interface Data { experience: { strategies: Strat[]; signals: number; trades: num
 export default function Lecons() {
   const q = useQuery({ queryKey: ["lessons"], queryFn: () => api<Data>("/lessons?limit=60"), refetchInterval: 120_000 });
   const [grp, setGrp] = useState("crypto"), [only, setOnly] = useState<"all" | "won" | "lost">("all");
+  const sum = (w: boolean) => Math.abs((q.data?.causes ?? []).filter((c) => c.won === w).reduce((a, c) => a + c.pnl, 0)), count = (w: boolean) => (q.data?.causes ?? []).filter((c) => c.won === w).reduce((a, c) => a + c.count, 0);
   return (
-    <Page title="Ce que l'IA apprend" aside={<Link to="/journal" className="flex min-h-11 items-center text-emeraude">Journal</Link>}>
+    <Page title="Ce que l'IA apprend" scene={<Balance won={sum(true)} lost={sum(false)} nWon={count(true)} nLost={count(false)} />} aside={<Link to="/journal" className="flex min-h-11 items-center text-perle">Journal</Link>}>
       <Query q={q}>{(d) => {
         const rows = d.experience.strategies.filter((x) => x.grp === grp), items = d.items.filter((x) => only === "all" || x.won === (only === "won")), top = Math.max(1, ...d.causes.map((c) => c.count));
         return <div className="lg:grid lg:grid-cols-2 lg:gap-12"><div>
@@ -23,7 +25,7 @@ export default function Lecons() {
             <Segmented label="Marché" value={grp} onChange={setGrp} options={[["crypto", "Crypto"], ["classic", "Actions, ETF, devises"]]} />
             <ul className="mt-2">{rows.map((x) => <li key={x.strategy} className="filet border-b py-3">
               <div className="flex items-baseline justify-between gap-3"><span>{x.name}</span><span className={cx("chiffre", x.paused ? "text-corail" : x.n ? tone(Math.round(x.adj * 1000)) : "text-brume")}>{x.paused ? "En pause" : x.n ? `${x.adj >= 0 ? "+" : "−"}${num(Math.abs(x.adj * 100), 1)} pts` : "Pas de recul"}</span></div>
-              <div className="my-2 grid grid-cols-2 gap-px" role="img" aria-label={`Confiance modifiée de ${num(x.adj * 100, 1)} points`}><div className="rotate-180"><Bar value={x.adj < 0 ? -x.adj / 0.2 : 0} className="bg-corail" /></div><Bar value={x.adj > 0 ? x.adj / 0.2 : 0} /></div>
+              <div className="my-2 grid grid-cols-2 gap-px" role="img" aria-label={`Confiance modifiée de ${num(x.adj * 100, 1)} points`}><div className="rotate-180"><Bar value={x.adj < 0 ? -x.adj / 0.2 : 0} className="bg-corail" /></div><Bar value={x.adj > 0 ? x.adj / 0.2 : 0} className="bg-emeraude" /></div>
               <p className="chiffre text-[13px] text-brume">{x.n ? `${x.n} signaux sur ${x.days} jour${x.days > 1 ? "s" : ""}, ${share(x.wins)} gagnants, ${pct(x.mean)} en moyenne` : "Aucun signal arrivé à son terme"}</p></li>)}</ul>
             <p className="mt-3 max-w-prose text-[13px] text-brume">Entre −20 et +20 points. Cette confiance modifie le score et le montant investi. Une stratégie qui perd nettement pendant au moins huit jours distincts est mise en pause. Ses réglages, eux, ne changent qu'après un test sur l'historique.</p>
           </Section>
@@ -48,12 +50,12 @@ function Card({ x }: { x: Lesson }) {
 }
 /** Trajet du cours pendant la détention : plus bas, achat, vente, plus haut. */
 function Path({ x }: { x: Lesson }) {
-  const lo = Math.min(x.worst!, x.ret, 0), hi = Math.max(x.best!, x.ret, 0), w = hi - lo || 1, at = (v: number) => 4 + ((v - lo) / w) * 292, c = x.won ? "#1fc28b" : "#f27d76";
+  const lo = Math.min(x.worst!, x.ret, 0), hi = Math.max(x.best!, x.ret, 0), w = hi - lo || 1, at = (v: number) => 4 + ((v - lo) / w) * 292, c = x.won ? "#74e2b4" : "#ff8271";
   return (
     <svg viewBox="0 0 300 40" className="my-2 w-full max-w-md" role="img" aria-label={`Au pire ${pct(x.worst)}, au mieux ${pct(x.best)}, vendu à ${pct(x.ret)}`}>
-      <line x1={at(lo)} x2={at(hi)} y1="14" y2="14" stroke="#1f3450" strokeWidth="6" strokeLinecap="round" /><line x1={at(0)} x2={at(x.ret)} y1="14" y2="14" stroke={c} strokeWidth="6" strokeLinecap="round" />
-      <line x1={at(0)} x2={at(0)} y1="5" y2="23" stroke="#e8eff7" strokeWidth="2" /><circle cx={at(x.ret)} cy="14" r="6" fill={c} stroke="#07111f" strokeWidth="2" />
-      <g fill="#93a7c1" fontSize="11"><text x="2" y="37">{pct(lo)}</text><text x="298" y="37" textAnchor="end">{pct(hi)}</text></g>
+      <line x1={at(lo)} x2={at(hi)} y1="14" y2="14" stroke="#302c2a" strokeWidth="6" strokeLinecap="round" /><line x1={at(0)} x2={at(x.ret)} y1="14" y2="14" stroke={c} strokeWidth="6" strokeLinecap="round" />
+      <line x1={at(0)} x2={at(0)} y1="5" y2="23" stroke="#f6f1eb" strokeWidth="2" /><circle cx={at(x.ret)} cy="14" r="6" fill={c} stroke="#080707" strokeWidth="2" />
+      <g fill="#a79f99" fontSize="11"><text x="2" y="37">{pct(lo)}</text><text x="298" y="37" textAnchor="end">{pct(hi)}</text></g>
     </svg>
   );
 }

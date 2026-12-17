@@ -5,6 +5,7 @@ import { api, post } from "../lib/api";
 import { PARAMS, PROVIDERS, REGIMES, date, eur, num, pct, price, share, tone } from "./shared";
 import type { Asset, LabResult, Metrics, Regime, StrategyInfo } from "../lib/types";
 import { CompareChart, SERIES } from "../ui/charts";
+import { Cadran } from "../ui/scenes";
 import { Button, Failure, Field, Notice, Page, Query, Section, Segmented, cx } from "../ui/kit";
 import { AssetPicker } from "./Charts";
 
@@ -18,7 +19,7 @@ export default function BacktestPage() {
   const toNum = (s: string) => Number(s.replace(",", "."));
   const run = useMutation({ mutationFn: () => post<LabResult>("/backtests", { symbol: asset.symbol, interval, start: start || null, end: end || null, capital: toNum(capital), items: picked.map((k) => ({ strategy: k, params: Object.fromEntries(Object.entries(own[k] ?? {}).filter(([, v]) => v.trim()).map(([p, v]) => [p, toNum(v)])) })) }) });
   return (
-    <Page title="Backtesting">
+    <Page title="Backtesting" scene={<Cadran spin={run.isPending} />}>
       <div className="lg:grid lg:grid-cols-[22rem_1fr] lg:gap-12">
         <form onSubmit={(e) => { e.preventDefault(); run.mutate(); }}>
           <p className="mb-3">Actif : <b className="font-medium">{asset.name}</b> <span className="text-brume">{asset.symbol}</span></p>
@@ -28,8 +29,8 @@ export default function BacktestPage() {
           <Segmented label="Taille des bougies" value={interval} onChange={(v) => { setBars(v); if (v !== "1d") setStart(iso(v === "1h" ? 0.25 : 0.5)); }} options={[["1d", "Bougies 1 jour"], ["4h", "4 h"], ["1h", "1 h"]]} />
           <div className="mt-3"><Field label="Capital de départ" suffix="€" inputMode="decimal" value={capital} onChange={(e) => setCapital(e.target.value)} /></div>
           <Query q={strategies}>{(d) => <fieldset><legend className="mb-1 text-[14px] text-brume">Stratégies à comparer</legend>{d.map((s) => { const on = picked.includes(s.key); return <div key={s.key} className="filet border-b">
-            <label className="flex min-h-12 items-center gap-3"><input type="checkbox" className="size-5 accent-emeraude" checked={on} onChange={() => setPicked(on ? picked.filter((x) => x !== s.key) : [...picked, s.key])} />{s.name}</label>
-            {on && <details className="pb-3"><summary className="min-h-9 cursor-pointer text-[14px] text-emeraude">Modifier les réglages</summary><div className="grid grid-cols-2 gap-x-3 pt-2">{Object.entries(s.defaults).map(([p, v]) => <Field key={p} label={PARAMS[p] ?? p} inputMode="decimal" placeholder={num(v)} value={own[s.key]?.[p] ?? ""} onChange={(e) => setOwn({ ...own, [s.key]: { ...own[s.key], [p]: e.target.value } })} hint={`${num(s.bounds[p][0])} à ${num(s.bounds[p][1])}`} />)}</div></details>}</div>; })}</fieldset>}</Query>
+            <label className="flex min-h-12 items-center gap-3"><input type="checkbox" className="size-5 accent-perle" checked={on} onChange={() => setPicked(on ? picked.filter((x) => x !== s.key) : [...picked, s.key])} />{s.name}</label>
+            {on && <details className="pb-3"><summary className="min-h-9 cursor-pointer text-[14px] text-perle">Modifier les réglages</summary><div className="grid grid-cols-2 gap-x-3 pt-2">{Object.entries(s.defaults).map(([p, v]) => <Field key={p} label={PARAMS[p] ?? p} inputMode="decimal" placeholder={num(v)} value={own[s.key]?.[p] ?? ""} onChange={(e) => setOwn({ ...own, [s.key]: { ...own[s.key], [p]: e.target.value } })} hint={`${num(s.bounds[p][0])} à ${num(s.bounds[p][1])}`} />)}</div></details>}</div>; })}</fieldset>}</Query>
           <Button type="submit" kind="main" className="mt-5 w-full" busy={run.isPending} disabled={!picked.length}>{picked.length ? "Lancer la simulation" : "Choisissez une stratégie"}</Button>
         </form>
         <div className="mt-8 lg:mt-0">{run.error && <Failure error={run.error} />}{run.data ? <Results d={run.data} /> : !run.error && <Past />}</div>
@@ -41,7 +42,7 @@ const ROWS: [string, (m: Metrics) => string, ((m: Metrics) => string)?][] = [
   ["Rendement total", (m) => pct(m.total_return), (m) => tone(m.total_return)], ["Rendement annualisé", (m) => pct(m.annual_return), (m) => tone(m.annual_return)], ["Drawdown maximal", (m) => pct(m.max_drawdown)], ["Taux de réussite", (m) => m.trades ? share(m.win_rate) : "–"],
   ["Profit factor", (m) => m.trades ? num(m.profit_factor) : "–"], ["Transactions", (m) => m.trades ? String(m.trades) : "–"], ["Résultat moyen par trade", (m) => m.trades ? pct(m.expectancy) : "–"], ["Frais estimés", (m) => eur(m.fees)], ["Ratio de Sharpe", (m) => num(m.sharpe)], ["Temps investi", (m) => share(m.exposure)]];
 function Results({ d }: { d: LabResult }) {
-  const lines = useMemo(() => [...d.results.map((r, i) => ({ name: r.name, points: r.equity, color: SERIES[i] })), { name: "Acheter et conserver", points: d.benchmark.equity, color: "#93a7c1", dashed: true }], [d]);
+  const lines = useMemo(() => [...d.results.map((r, i) => ({ name: r.name, points: r.equity, color: SERIES[i] })), { name: "Acheter et conserver", points: d.benchmark.equity, color: "#a79f99", dashed: true }], [d]);
   const [sel, setSel] = useState(d.results[0].strategy);
   const cur = d.results.find((r) => r.strategy === sel) ?? d.results[0];
   const later = d.requested_start && +new Date(d.start) - +new Date(d.requested_start) > 30 * 864e5;

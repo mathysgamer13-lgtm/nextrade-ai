@@ -4,7 +4,8 @@ from pathlib import Path
 from PIL import Image, ImageDraw
 
 OUT = Path(__file__).parent.parent / "public" / "icons"
-BG, INK, GREEN = (7, 17, 31), (232, 239, 247), (31, 194, 139)
+BG, INK, GREEN = (8, 7, 7), (246, 241, 235), (185, 236, 217)
+NACRE = [(185, 236, 217), (243, 230, 207), (242, 198, 207), (205, 191, 242)]
 
 
 def mark(size: int, scale: float, bg=BG) -> Image.Image:
@@ -21,9 +22,21 @@ def mark(size: int, scale: float, bg=BG) -> Image.Image:
     d.rectangle([x0, y0 + w * 0.28, x0 + t, y1], fill=white)
     d.rectangle([x1 - t, y0, x1, y1 - w * 0.28], fill=white)
     pts = [(x0 + t / 2, y1 - t / 2), (x0 + w * 0.36, y0 + w * 0.50), (x0 + w * 0.60, y0 + w * 0.66), (x1 - t / 2, y0 + t / 2)]
-    d.line(pts, fill=green, width=int(t), joint="curve")
+    # La courbe est nacrée : un dégradé vu à travers son tracé.
+    mask = Image.new("L", (s, s), 0)
+    e = ImageDraw.Draw(mask)
+    e.line(pts, fill=255, width=int(t), joint="curve")
     for p in pts:
-        d.ellipse([p[0] - t / 2, p[1] - t / 2, p[0] + t / 2, p[1] + t / 2], fill=green)
+        e.ellipse([p[0] - t / 2, p[1] - t / 2, p[0] + t / 2, p[1] + t / 2], fill=255)
+    if bg:
+        strip = Image.new("RGB", (4, 1))
+        strip.putdata(NACRE)
+        ramp = Image.new("RGB", (s, s), NACRE[0])
+        ramp.paste(strip.resize((int(w), s), Image.BILINEAR), (int(x0), 0))
+        ramp.paste(NACRE[3], (int(x1), 0, s, s))
+        im.paste(ramp, (0, 0), mask)
+    else:
+        im.paste(green, (0, 0), mask)
     return im.resize((size, size), Image.LANCZOS)
 
 
