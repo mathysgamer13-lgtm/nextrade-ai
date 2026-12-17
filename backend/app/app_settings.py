@@ -71,12 +71,25 @@ class AccessSettings(Strict):
     max_members: int = Field(20, ge=1, le=20)  # au-delà, l'hébergement gratuit ne suit plus
 
 
+class Mandate(Strict):
+    """Ce que le propriétaire du compte a demandé à son IA, en lui parlant."""
+    goal_eur: float | None = Field(None, gt=0, le=1e7)
+    goal_from: float = 0.0  # capital au moment de la demande
+    goal_set: str = ""
+    goal_by: str = ""
+    prefer: list[str] = Field([], max_length=12)
+    avoid: list[str] = Field([], max_length=60)
+    max_order_eur: float | None = Field(None, ge=1, le=1e6)
+    reserve_eur: float = Field(0, ge=0, le=1e7)
+
+
 SECTIONS: dict[str, type[BaseModel]] = {
     "risk": RiskLimits,
     "fees": Fees,
     "auto": AutoSettings,
     "notify": NotifySettings,
     "access": AccessSettings,
+    "mandate": Mandate,
 }
 
 

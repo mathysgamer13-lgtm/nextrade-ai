@@ -238,3 +238,25 @@ export function Anneaux({ rings }: { rings: Ring[] }): ReactNode {
       {rings.map((r, i) => { const R = 90 - i * 22, v = Math.min(1, Math.max(0.004, r.value)), C = 2 * Math.PI * R; return <g key={r.label}><circle cx="100" cy="100" r={R} fill="none" stroke="#211e1d" strokeWidth="15" /><circle cx="100" cy="100" r={R} fill="none" stroke={v > 0.9 ? "#ff8271" : v > 0.7 ? "#f0c987" : "url(#an)"} strokeWidth="15" strokeLinecap="round" strokeDasharray={`${C * v} ${C}`}>{moving() && <animate attributeName="stroke-dasharray" values={`0 ${C};0 ${C};${C * v} ${C}`} dur={`${1.3 + i * 0.25}s`} calcMode="spline" keySplines="0 0 1 1;.2 .9 .25 1" keyTimes="0;.12;1" />}</circle></g>; })}
     </svg>);
 }
+
+/** Courtier. Serrure à anneaux : chacun s'aligne et se fige quand sa condition est remplie ; les autres cherchent encore. */
+export function Serrure({ rings, hot }: { rings: boolean[]; hot?: boolean }) {
+  const a = useRef<number[]>([]);
+  return <Scene label={`${rings.filter(Boolean).length} verrous ouverts sur ${rings.length}`} draw={({ g, w, h, age, t, dt }) => {
+    const cx = w * 0.72, cy = h * 0.46, R = Math.min(h * 0.42, w * 0.34), p = out(age / 1400), all = rings.length > 0 && rings.every(Boolean);
+    const ink = (hot ? ["#ff8271", "#f0c987", "#f2c6cf", "#ff8271"] : NACRE);
+    rings.forEach((ok, i) => {
+      a.current[i] ??= 2 + i * 1.7;
+      const x = a.current[i], dir = i % 2 ? -1 : 1;
+      a.current[i] = ok ? x - Math.atan2(Math.sin(x), Math.cos(x)) * Math.min(1, dt * 3.5) : x + dir * dt * (0.22 + i * 0.07);
+      const r = R * (1 - (i * 0.72) / rings.length), gap = 0.2 + i * 0.035, s = a.current[i] - Math.PI / 2;
+      const l = g.createLinearGradient(cx - r, cy - r, cx + r, cy + r); ink.forEach((c, k) => l.addColorStop(k / 3, c));
+      g.strokeStyle = l; g.lineCap = "round"; g.globalAlpha = (ok ? 0.95 : 0.3) * p; g.lineWidth = ok ? 5 : 2;
+      g.beginPath(); g.arc(cx, cy, r, s + gap, s + gap + (Math.PI * 2 - gap * 2) * p); g.stroke();
+      g.lineWidth = 1; g.globalAlpha *= 0.4; for (let k = 0; k < 40; k++) { const q = s + gap + ((Math.PI * 2 - gap * 2) * k) / 39; g.beginPath(); g.moveTo(cx + Math.cos(q) * (r - 5), cy + Math.sin(q) * (r - 5)); g.lineTo(cx + Math.cos(q) * (r - 9), cy + Math.sin(q) * (r - 9)); g.stroke(); }
+    });
+    // Le passage s'illumine une fois tous les anneaux alignés.
+    g.globalAlpha = (all ? 0.75 + 0.25 * Math.sin(t / 600) : 0.16) * p; g.strokeStyle = ink[1]; g.lineWidth = 1.5; g.beginPath(); g.moveTo(cx, cy - R * 1.12); g.lineTo(cx, cy); g.stroke();
+    g.beginPath(); g.arc(cx, cy, R * 0.07, 0, 7); g.fillStyle = ink[1]; g.fill(); g.globalAlpha = 1;
+  }} />;
+}

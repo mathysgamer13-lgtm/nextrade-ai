@@ -257,10 +257,13 @@ def test_taille_respecte_toujours_les_limites():
         assert {c.name for c in d.checks if not c.ok} <= {"Montant minimal"}
 
 
-def test_aucun_acces_a_un_courtier_reel():
-    """Garde-fou : aucune route d'ordre réel ni clé de courtier dans le code."""
+def test_un_seul_chemin_vers_un_courtier():
+    """Garde-fou : le seul accès à un vrai courtier est app/courtier, et le moteur virtuel ne l'appelle jamais."""
     from pathlib import Path
-    src = "\n".join(p.read_text() for p in Path(__file__).parent.parent.joinpath("app").rglob("*.py")).lower()
+    files = {p.as_posix(): p.read_text().lower() for p in Path(__file__).parent.parent.joinpath("app").rglob("*.py")}
+    src = "\n".join(files.values())
+    assert [p for p, t in files.items() if "trading212.com" in t or "/equity/orders/market" in t] == [p for p in files if p.endswith("courtier/t212.py")]
+    assert not [p for p, t in files.items() if ("/trading/" in p or "/brain/" in p) and "courtier import" in t]
     for word in ("/api/v3/order", "api.binance.com", "addorder", "/0/private", "x-mbx-apikey", "alpaca", "ib_insync", "ccxt", "metatrader"):
         assert word not in src, word
 

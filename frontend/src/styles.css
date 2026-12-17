@@ -106,3 +106,21 @@
   *, *::before, *::after, ::backdrop { animation-duration: 0.01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; transition-delay: 0s !important; }
 }
 html[data-motion="off"] :is(*, *::before, *::after) { animation-duration: 0.01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; transition-delay: 0s !important; }
+
+/* Conversation */
+.mot { animation: mot 0.5s var(--ease-vif) both; }
+@keyframes mot { from { opacity: 0; filter: blur(6px); } }
+.perlette { animation: perlette 0.9s ease-in-out infinite alternate; }
+@keyframes perlette { from { transform: translateY(3px) scale(0.7); opacity: 0.45; } to { transform: translateY(-4px); } }
+.volet { animation: volet 0.6s var(--ease-vif); }
+.volet::backdrop { animation: voile 0.3s ease-out; backdrop-filter: blur(6px); }
+@keyframes volet { from { clip-path: circle(0 at calc(100% - 46px) calc(100% - 40px)); } to { clip-path: circle(140vmax at calc(100% - 46px) calc(100% - 40px)); } }
+.goutte { background: radial-gradient(circle at 32% 24%, #fff 0 5%, rgb(255 255 255 / 0) 24%), radial-gradient(circle at 70% 82%, #cdbff2 0, rgb(205 191 242 / 0) 48%), radial-gradient(circle at 24% 72%, #f2c6cf 0, rgb(242 198 207 / 0) 52%), radial-gradient(circle at 76% 30%, #b9ecd9 0, rgb(185 236 217 / 0) 55%), #f3e6cf; box-shadow: inset -5px -8px 16px rgb(60 40 70 / 0.5), 0 10px 30px rgb(0 0 0 / 0.7), 0 0 34px rgb(243 230 207 / 0.16); animation: goutte 5s ease-in-out infinite; }
+@keyframes goutte { 50% { translate: 0 -5px; } }
+.goutte-dots { display: flex; gap: 4px; position: absolute; inset: 0; align-items: center; justify-content: center; }
+.goutte-dots i { width: 6px; height: 6px; border-radius: 9px; background: var(--color-nuit); }
+/* Billet : deux encoches là où il se détache. */
+.billet { -webkit-mask: radial-gradient(circle 9px at calc(100% - 7rem) 0, #0000 97%, #000) top / 100% 51% no-repeat, radial-gradient(circle 9px at calc(100% - 7rem) 100%, #0000 97%, #000) bottom / 100% 51% no-repeat; mask: radial-gradient(circle 9px at calc(100% - 7rem) 0, #0000 97%, #000) top / 100% 51% no-repeat, radial-gradient(circle 9px at calc(100% - 7rem) 100%, #0000 97%, #000) bottom / 100% 51% no-repeat; }
+/* Bouton à maintenir : l'ordre ne part qu'une fois rempli. */
+.maintien { position: relative; overflow: hidden; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.maintien > i { position: absolute; inset: 0; transform: scaleX(0); transform-origin: 0 50%; }

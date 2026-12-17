@@ -6,16 +6,18 @@ import { eur, pct } from "../lib/format";
 import { useLivePortfolio } from "../lib/live";
 import type { Asset, Engine, Point, Portfolio } from "../lib/types";
 import { isInstalled, isIOS } from "../lib/push";
-import { useEngine } from "../app";
+import { useEngine, useOwner } from "../app";
 import { Orbite } from "../ui/Orbite";
 import { EquityArea } from "../ui/charts";
-import { Roll } from "../ui/motion";
+import { Bar, Roll } from "../ui/motion";
+import { openChat, useChat } from "../ui/Parler";
+import { Profils } from "../ui/Profils";
 import { PositionRow } from "./Portfolio";
 import { AssetRow, Empty, Notice, Query, Section, Segmented, Skeleton, Stat, tone } from "../ui/kit";
 
 export default function Dashboard() {
   const pf = useQuery({ queryKey: ["portfolio"], queryFn: () => api<Portfolio>("/portfolio"), refetchInterval: 30_000 });
-  const engine = useEngine().data;
+  const engine = useEngine().data, owner = useOwner();
   const [tip, setTip] = useState(() => { try { return isIOS && !isInstalled && !localStorage.getItem("nt-tip"); } catch { return false; } });
   const hide = () => { try { localStorage.setItem("nt-tip", "1"); } catch { /* sans conséquence */ } setTip(false); };
   return (
@@ -25,6 +27,7 @@ export default function Dashboard() {
         {tip && <Notice action={<button type="button" className="text-perle" onClick={hide}>Compris</button>}>Pour installer l'application : touchez Partager dans Safari, puis « Sur l'écran d'accueil ».</Notice>}
         {engine?.halted && <Notice kind="bad" action={<Link to="/risques" className="text-perle">Examiner</Link>}>Coupe-circuit déclenché : {engine.halt_reason}. Aucun nouvel achat avant votre accord.</Notice>}
       </div>
+      {owner && <div className="mb-3 px-5 lg:px-8"><Profils at="virtuel" /></div>}
       <Query q={pf} rows={6}>{(p) => <Home base={p} engine={engine} />}</Query>
     </div>
   );
@@ -34,6 +37,7 @@ function Home({ base, engine }: { base: Portfolio; engine?: Engine }) {
   const [days, setDays] = useState("30");
   const eq = useQuery({ queryKey: ["equity", days], queryFn: () => api<Point[]>(`/portfolio/equity?days=${days}`), refetchInterval: 120_000 });
   const opp = useQuery({ queryKey: ["opportunities"], queryFn: () => api<{ items: Asset[] }>("/opportunities?limit=8"), refetchInterval: 60_000 });
+  const goal = useChat().data?.mandate.goal;
   return (
     <>
       <div className="lg:grid lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:items-center lg:gap-6 lg:px-8">
@@ -41,6 +45,7 @@ function Home({ base, engine }: { base: Portfolio; engine?: Engine }) {
           <p className="text-brume">Capital virtuel</p>
           <p className="titre text-[62px] font-medium leading-none lg:text-[92px]"><Roll text={eur(p.equity)} /></p>
           <p className="chiffre mt-2 text-[17px]"><span className={tone(p.day_change)}>{eur(p.day_change, true)} aujourd'hui</span><span className="text-brume"> et </span><span className={tone(p.total_return)}>{pct(p.total_return)} depuis le départ</span></p>
+          {goal && <button type="button" onClick={openChat} className="mt-4 block w-full max-w-sm text-left"><span className="mb-1.5 flex justify-between text-[14px]"><span className="text-brume">Objectif : {eur(goal.eur)} de gain</span><span className="chiffre">{eur(goal.done, true)}</span></span><Bar value={Math.max(0, Math.min(1, goal.done / goal.eur))} /></button>}
         </div>
         <div className="mt-2 lg:mt-0"><Orbite positions={p.positions} cash={p.cash} equity={p.equity} ai={!!engine?.ai_enabled && !engine.halted} running={engine?.state === "running"} mood={Math.max(-1, Math.min(1, p.day_return * 25))} /></div>
       </div>

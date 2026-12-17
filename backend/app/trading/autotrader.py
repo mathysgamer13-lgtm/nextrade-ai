@@ -13,6 +13,7 @@ from ..brain.strategies import STRATEGIES
 from ..data.base import DataError
 from ..db import session_scope, utcnow
 from ..events import emit
+from ..notify import notify
 from ..models import Asset, Decision, Position
 from ..data.service import group_of
 from ..brain.versions import active_versions
@@ -87,26 +88,33 @@ def remembered(known: set[str]) -> list[Result]:
 
 def run_entries(broker: Broker, results: list[Result]) -> list[str]:
     with session_scope() as s:
-        auto, risk, fees = load(s, "auto"), load(s, "risk"), load(s, "fees")
+        auto, risk, fees, mandate = load(s, "auto"), load(s, "risk"), load(s, "fees"), load(s, "mandate")
         pf = get_portfolio(s)
         if not pf.ai_enabled or pf.halted or engine_state(s).data_suspended:
             return []
+        if mandate.goal_eur and valuate(s).equity - mandate.goal_from >= mandate.goal_eur:
+            notify("strategy", "Objectif atteint", "L'IA garde ses positions et n'achète plus rien. Dites-lui votre prochain objectif pour qu'elle reprenne.", "/parler", dedupe_minutes=10080)
+            return []
         held = set(s.scalars(select(Position.symbol)))
         params = {g: {k: {**STRATEGIES[k].defaults, **v.params} for k, v in active_versions(s, g).items()} for g in ("crypto", "classic")}
-    picks = sorted((r for r in results if r.buyable(auto.min_score) and r.market in auto.markets and r.symbol not in held),
-                   key=lambda r: r.score, reverse=True)
+    # Un actif demandé par l'utilisateur passe en premier et avec cinq points d'exigence en moins ; tous les autres contrôles restent.
+    need = lambda r: auto.min_score - (5 if r.symbol in mandate.prefer else 0)  # noqa: E731
+    picks = sorted((r for r in results if r.buyable(need(r)) and r.market in auto.markets and r.symbol not in held and r.symbol not in mandate.avoid),
+                   key=lambda r: (r.symbol in mandate.prefer, r.score), reverse=True)
     out: list[str] = []
     skips = Skips()
     for r in sorted(results, key=lambda r: r.score, reverse=True)[:40]:
         best = next((x for x in r.signals if x["strategy"] == r.best), None)
         if not best or not best["fresh"] or r.market not in auto.markets or r.symbol in held:
             continue
-        if (best.get("live") or {}).get("paused"):
+        if r.symbol in mandate.avoid:
+            skips.add(r, "Consigne", "vous avez demandé d'éviter cet actif")
+        elif (best.get("live") or {}).get("paused"):
             skips.add(r, "Stratégie en pause", f"{best['name']} perd en ce moment, {best['live']['mean'] * 100:+.1f} % par signal".replace(".", ","))
         elif best["quality"] < 0.5:
             skips.add(r, "Stratégie perdante", f"{best['name']} a un historique défavorable sur ce marché")
-        elif r.verdict != "avoid" and r.score < auto.min_score:
-            skips.add(r, "Score insuffisant", f"{r.score:.0f}/100, {auto.min_score:.0f} exigé")
+        elif r.verdict != "avoid" and r.score < need(r):
+            skips.add(r, "Score insuffisant", f"{r.score:.0f}/100, {need(r):.0f} exigé")
     for r in picks[: auto.max_new_per_cycle * 3]:
         if len(out) >= auto.max_new_per_cycle or not _allowed():
             break
@@ -143,6 +151,7 @@ def run_entries(broker: Broker, results: list[Result]) -> list[str]:
         factor = size_factor(next(x for x in r.signals if x["strategy"] == r.best))
         scale = min(1.0, scale * factor)
         amount = round(position_size(val.equity, val.cash, val.exposure, q.price, stop, risk, fees.get(r.market), scale), 2)
+        amount = round(min(amount, mandate.max_order_eur or amount, val.cash - mandate.reserve_eur), 2)
         if amount < risk.min_order_eur:
             skips.add(r, "Portefeuille plein", "plus assez de liquidités ou plafond d'investissement atteint")
             continue  # plus assez de place dans le portefeuille

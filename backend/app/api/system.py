@@ -154,7 +154,7 @@ def risk():
 
 @router.get("/settings")
 def settings(s: Session = Depends(get_db)):
-    return {k: load(s, k).model_dump() for k in SECTIONS if k != "access"}
+    return {k: load(s, k).model_dump() for k in SECTIONS if k not in ("access", "mandate")}
 
 
 @router.put("/settings/{section}")

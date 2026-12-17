@@ -20,7 +20,7 @@ from ..data.service import MarketData, analysis_interval, get_market_data, group
 from ..data.yahoo import UNCLEAR
 from ..data.universe import discover, seed
 from ..db import session_scope, utcnow
-from ..models import (Analysis, Asset, AuditLog, Backtest, CandleCache, Decision, EngineRun, EquitySnapshot, Favorite, MemoryEvent, Notification, Portfolio, Position,
+from ..models import (Analysis, Asset, AuditLog, Backtest, CandleCache, ChatMessage, Decision, EngineRun, EquitySnapshot, Favorite, MemoryEvent, Notification, Portfolio, Position,
                       Prediction, ScheduledJob)
 from ..notify import notify
 from ..trading.autotrader import remembered, run_entries, run_exits
@@ -95,7 +95,7 @@ def _run_cycle(trigger: str, md: MarketData | None, owner: str | None, time_budg
     status, error = "ok", ""
     steps: list[tuple[str, Callable]] = [
         ("universe", lambda: _universe(md)), ("positions", lambda: _positions(md)), ("predictions", lambda: _resolve(md)),
-        ("scan", lambda: _scan_and_trade(md, owner, deadline)), ("lessons", lambda: _lessons(md)), ("snapshot", _snapshot), ("maintenance", _maintenance)]
+        ("scan", lambda: _scan_and_trade(md, owner, deadline)), ("broker", lambda: _broker(md)), ("lessons", lambda: _lessons(md)), ("snapshot", _snapshot), ("maintenance", _maintenance)]
     for name, fn in steps:
         try:
             stats[name] = fn()
@@ -142,6 +142,13 @@ def _positions(md: MarketData) -> dict:
     res, errors = for_each(uids, lambda uid: Broker(md).refresh_positions())
     mine = res.get(OWNER_ID, {"checked": 0, "closed": [], "errors": []})
     return mine | {"accounts": len(res), "account_errors": errors}
+
+
+def _broker(md: MarketData) -> dict:
+    """Reproduit chez le courtier du propriétaire les décisions virtuelles de l'IA, s'il en a relié un."""
+    from ..courtier.desk import mirror
+    with acting(OWNER_ID):
+        return mirror(md)
 
 
 def _lessons(md: MarketData) -> dict:
@@ -366,6 +373,7 @@ def _maintenance() -> dict:
         s.execute(delete(Decision).where(Decision.outcome == "skipped", Decision.at < now - timedelta(days=14)))
         s.execute(delete(Prediction).where(Prediction.source.startswith("signal:"), Prediction.resolved_at < now - timedelta(days=7)))
         experience.clean(s)
+        s.execute(delete(ChatMessage).where(ChatMessage.at < now - timedelta(days=120)))
         # Base gratuite limitée à 500 Mo : les transactions et les versions sont conservées, le reste est borné.
         for model, col, days in ((Analysis, Analysis.created_at, 30), (Decision, Decision.at, 365), (Notification, Notification.at, 60), (EngineRun, EngineRun.started_at, 21),
                                  (AuditLog, AuditLog.at, 180), (MemoryEvent, MemoryEvent.at, 730), (CandleCache, CandleCache.fetched_at, 30), (Backtest, Backtest.created_at, 120)):

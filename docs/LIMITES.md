@@ -33,3 +33,4 @@ Aucun hébergement gratuit ne garantit un fonctionnement 24 h/24. Voici les limi
 - Les divisions d'actions sont appliquées à vos positions (au-delà d'un rapport de 1,35). Les dividendes ne sont pas versés sur le cash.
 - Les indices ne s'achètent pas : choisissez un ETF.
 - Les actifs étudiés sont ceux qui existent aujourd'hui : les sociétés disparues manquent, ce qui embellit les résultats passés (biais du survivant).
+- Le lien avec un vrai courtier a ses propres limites, décrites dans [COURTIER.md](COURTIER.md).

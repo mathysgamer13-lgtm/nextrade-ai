@@ -26,7 +26,7 @@ export default function Auth({ setup, google }: { setup: boolean; google: boolea
     <div className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center px-6 py-10">
       <Perle size={250} energy={busy ? 1 : 0.35} className="mx-auto mb-4" />
       <Titre className="mb-3">{setup ? "Créer votre accès" : "NEXTRADE"}</Titre>
-      <p className="mb-6 text-brume">{setup ? "Cette instance n'appartient encore à personne. Le code d'installation est la valeur SETUP_TOKEN de votre serveur." : "Une IA gère un portefeuille virtuel sous vos yeux. Aucun ordre réel n'est jamais envoyé."}</p>
+      <p className="mb-6 text-brume">{setup ? "Cette instance n'appartient encore à personne. Le code d'installation est la valeur SETUP_TOKEN de votre serveur." : "Une IA gère un portefeuille virtuel sous vos yeux. Vous lui parlez, elle vous explique."}</p>
       {err && <Notice kind="bad">{err}</Notice>}
       {google && !setup && <a href="/api/auth/google/start" onClick={() => setBusy(true)} className="mb-3 inline-flex min-h-13 items-center justify-center rounded-full bg-papier px-4 font-semibold text-nuit transition-transform active:scale-[.97]">{busy && !pass ? "Ouverture de Google" : "Continuer avec Google"}</a>}
       {pass ? <form onSubmit={submit} className={google && !setup ? "souffle mt-4" : undefined}>

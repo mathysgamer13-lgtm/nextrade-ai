@@ -16,6 +16,8 @@ Le serveur web et GitHub Actions exécutent le même code. Un **bail** en base d
 | `backend/app/data` | Fournisseurs, cache, secours, taux de change, découverte des actifs |
 | `backend/app/brain` | Indicateurs, stratégies, score, apprentissage, modèles, mémoire |
 | `backend/app/trading` | Courtier virtuel, Risk Manager, Auto Trader, valorisation |
+| `backend/app/courtier` | Seul accès à un vrai courtier (Trading 212) : envoi, rapprochement, verrous, reprise des décisions de l'IA |
+| `backend/app/brain/dialogue.py` | Compréhension des consignes écrites à l'IA |
 | `backend/app/backtest` | Simulateur et laboratoire |
 | `backend/app/engine` | Cycle, bail, boucle, flux en direct, sauvegardes |
 | `backend/app/api` | Routes HTTP |

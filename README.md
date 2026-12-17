@@ -2,7 +2,7 @@
 
 Laboratoire de trading algorithmique avec portefeuille **virtuel** : un moteur cloud analyse les marchés, simule des ordres, mesure ses résultats et ne change ses réglages qu'après validation. L'iPhone sert à consulter et à commander ; il peut être éteint.
 
-**Aucun ordre réel n'est possible.** Le code ne contient aucun accès à un courtier, et un test automatique le vérifie. Les résultats simulés ne garantissent rien : la plupart des stratégies techniques ne battent pas un simple achat conservé, et l'application vous le montrera quand ce sera le cas.
+**Par défaut, tout est virtuel.** Le propriétaire peut relier son propre compte Trading 212 : d'abord le compte d'entraînement, puis, sous conditions, de l'argent réel, avec une confirmation pour chaque ordre. Voir [docs/COURTIER.md](docs/COURTIER.md). Les résultats simulés ne garantissent rien : la plupart des stratégies techniques ne battent pas un simple achat conservé, et l'application vous le montrera quand ce sera le cas.
 
 ## Par où commencer
 
@@ -10,6 +10,8 @@ Laboratoire de trading algorithmique avec portefeuille **virtuel** : un moteur c
 | --- | --- |
 | Mettre l'application en ligne gratuitement (environ 45 minutes) | [docs/DEPLOIEMENT.md](docs/DEPLOIEMENT.md) |
 | L'installer sur votre iPhone | [docs/IPHONE.md](docs/IPHONE.md) |
+| Parler à l'IA et lui donner des consignes | [docs/PARLER.md](docs/PARLER.md) |
+| Relier un vrai courtier, et connaître les garde-fous | [docs/COURTIER.md](docs/COURTIER.md) |
 | Savoir ce que le gratuit ne permet pas | [docs/LIMITES.md](docs/LIMITES.md) |
 | Comprendre ou modifier le code | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
 

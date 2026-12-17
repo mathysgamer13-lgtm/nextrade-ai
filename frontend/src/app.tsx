@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Activity, ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Bell, BookOpen, Bot, BrainCircuit, CandlestickChart, FlaskConical, Globe, GraduationCap, History, House, Menu, Search, ServerCog, Settings, ShieldCheck, Shapes, UsersRound, Wallet } from "lucide-react";
+import { Activity, ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Bell, BookOpen, Bot, BrainCircuit, CandlestickChart, FlaskConical, Globe, GraduationCap, History, House, Landmark, Menu, MessageCircle, Search, ServerCog, Settings, ShieldCheck, Shapes, UsersRound, Wallet } from "lucide-react";
 import { Component, Suspense, createContext, lazy, useContext, useEffect, useLayoutEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
 import { BrowserRouter, Link, NavLink, Route, Routes, useLocation, useNavigate } from "react-router";
 import { ApiError, api } from "./lib/api";
@@ -7,6 +7,7 @@ import { ago, eur, pct, setHidden } from "./lib/format";
 import { startLive, stopLive, useOnAct } from "./lib/live";
 import type { Act, AuthState, Engine, Preferences } from "./lib/types";
 import { Button, Notice, Skeleton, Titre, Toasts, cx, tone } from "./ui/kit";
+import { Parleur } from "./ui/Parler";
 import { Perle } from "./ui/Perle";
 import { setMotion } from "./ui/motion";
 
@@ -15,25 +16,26 @@ const Dashboard = page(() => import("./pages/Dashboard")), Markets = page(() => 
   Charts = page(() => import("./pages/Charts")), PortfolioPage = page(() => import("./pages/Portfolio")), OrderPage = page(() => import("./pages/Order")), Auto = page(() => import("./pages/Auto")),
   Brain = page(() => import("./pages/Brain")), Journal = page(() => import("./pages/Journal")), Strategies = page(() => import("./pages/Strategies")), BacktestPage = page(() => import("./pages/Backtest")),
   Risk = page(() => import("./pages/Risk")), HistoryPage = page(() => import("./pages/History")), SettingsPage = page(() => import("./pages/Settings")), Server = page(() => import("./pages/Server")),
-  Direct = page(() => import("./pages/Direct")), Lecons = page(() => import("./pages/Lecons")), Comptes = page(() => import("./pages/Comptes")),
+  Direct = page(() => import("./pages/Direct")), Lecons = page(() => import("./pages/Lecons")), Comptes = page(() => import("./pages/Comptes")), Parler = page(() => import("./pages/Parler")), Courtier = page(() => import("./pages/Courtier")),
   Notifications = page(() => import("./pages/Notifications")), Auth = lazy(() => import("./pages/Auth"));
 
 export const SCREENS: [string, string, ComponentType<{ size?: number }>, string][] = [
   ["/", "Accueil", House, "Capital, positions et meilleures opportunités"], ["/marches", "Marchés", Globe, "Tous les actifs suivis, par marché"], ["/recherche", "Recherche", Search, "Trouver une action, un ETF, une crypto"],
   ["/graphiques", "Graphiques", CandlestickChart, "Cours, moyennes, volumes et RSI"], ["/portefeuille", "Portefeuille", Wallet, "Positions, stops et objectifs"], ["/ordre", "Acheter / Vendre", ArrowLeftRight, "Passer un ordre virtuel"],
-  ["/direct", "En direct", Activity, "Tout ce que fait l'IA, au moment où elle le fait"], ["/lecons", "Ce que l'IA apprend", GraduationCap, "Leçons de ses gains et de ses pertes"], ["/auto", "Auto Trader", Bot, "Activer, régler ou suspendre l'IA"], ["/brain", "NEXTRADE BRAIN", BrainCircuit, "Prédictions, modèles et régimes"], ["/journal", "Journal d'apprentissage", BookOpen, "Séances, réglages, incidents et décisions"],
+  ["/parler", "Parler à l'IA", MessageCircle, "Lui dire ce que vous voulez, lui demander ses raisons"], ["/direct", "En direct", Activity, "Tout ce que fait l'IA, au moment où elle le fait"], ["/lecons", "Ce que l'IA apprend", GraduationCap, "Leçons de ses gains et de ses pertes"], ["/auto", "Auto Trader", Bot, "Activer, régler ou suspendre l'IA"], ["/brain", "NEXTRADE BRAIN", BrainCircuit, "Prédictions, modèles et régimes"], ["/journal", "Journal d'apprentissage", BookOpen, "Séances, réglages, incidents et décisions"],
   ["/strategies", "Stratégies", Shapes, "Résultats et versions des cinq stratégies"], ["/backtest", "Backtesting", FlaskConical, "Tester une stratégie sur le passé"], ["/risques", "Gestion des risques", ShieldCheck, "Limites, corrélations, coupe-circuit"],
   ["/historique", "Historique", History, "Toutes les transactions"], ["/parametres", "Paramètres", Settings, "Compte, frais, notifications"], ["/serveur", "Statut du serveur", ServerCog, "Moteur, fournisseurs, sauvegardes"],
-  ["/comptes", "Comptes", UsersRound, "Inviter d'autres personnes"],
+  ["/courtier", "Courtier et argent réel", Landmark, "Compte démo, puis vrai argent, sous conditions"], ["/comptes", "Comptes", UsersRound, "Inviter d'autres personnes"],
 ];
 /** Écrans réservés au propriétaire. */
-const OWNER = ["/comptes"];
+const OWNER = ["/comptes", "/courtier"];
 const TABS = ["/", "/marches", "/direct", "/portefeuille"];
 
 const DEFAULTS: Preferences = { start_page: "/", chart_type: "candles", chart_interval: "1d", show_averages: true, hide_amounts: false, motion: true };
 const PrefsCtx = createContext<Preferences>(DEFAULTS);
 export const usePrefs = () => useContext(PrefsCtx);
 const OwnerCtx = createContext(false);
+export const useOwner = () => useContext(OwnerCtx);
 export const useScreens = () => { const o = useContext(OwnerCtx); return SCREENS.filter((s) => o || !OWNER.includes(s[0])); };
 export const useEngine = () => useQuery({ queryKey: ["engine"], queryFn: () => api<Engine>("/engine"), refetchInterval: 20_000 });
 
@@ -176,12 +178,13 @@ function Shell({ prefs }: { prefs: Preferences }) {
         <div aria-hidden className="halo" /><EngineRail /><Announce /><UpdateBar />
         <main key={loc.pathname} className="iris relative"><Boundary><Suspense fallback={<div className="mx-auto max-w-6xl p-4 pt-8 lg:px-8"><Skeleton /></div>}><Routes>
           <Route path="/" element={<Dashboard />} /><Route path="/marches" element={<Markets />} /><Route path="/recherche" element={<SearchPage />} /><Route path="/actif/:symbol" element={<AssetPage />} />
-          <Route path="/graphiques" element={<Charts />} /><Route path="/portefeuille" element={<PortfolioPage />} /><Route path="/ordre" element={<OrderPage />} /><Route path="/auto" element={<Auto />} /><Route path="/direct" element={<Direct />} /><Route path="/lecons" element={<Lecons />} /><Route path="/comptes" element={<Comptes />} /><Route path="/brain" element={<Brain />} />
+          <Route path="/graphiques" element={<Charts />} /><Route path="/portefeuille" element={<PortfolioPage />} /><Route path="/ordre" element={<OrderPage />} /><Route path="/auto" element={<Auto />} /><Route path="/direct" element={<Direct />} /><Route path="/lecons" element={<Lecons />} /><Route path="/comptes" element={<Comptes />} /><Route path="/parler" element={<Parler />} /><Route path="/courtier" element={<Courtier />} /><Route path="/courtier/:mode" element={<Courtier />} /><Route path="/brain" element={<Brain />} />
           <Route path="/journal" element={<Journal />} /><Route path="/strategies" element={<Strategies />} /><Route path="/backtest" element={<BacktestPage />} /><Route path="/risques" element={<Risk />} /><Route path="/historique" element={<HistoryPage />} />
           <Route path="/parametres" element={<SettingsPage />} /><Route path="/serveur" element={<Server />} /><Route path="/notifications" element={<Notifications />} /><Route path="/menu" element={<MenuPage />} />
           <Route path="*" element={<div className="p-4"><h1 className="mb-3">Page introuvable</h1><Link to="/" className="text-perle">Revenir à l'accueil</Link></div>} />
         </Routes></Suspense></Boundary></main>
       </div>
+      <Parleur />
     </div>
   );
 }

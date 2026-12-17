@@ -400,6 +400,68 @@ class Backtest(Personal, Base):
     summary: Mapped[Any] = mapped_column(JSON)
 
 
+# --- Discussion --------------------------------------------------------------
+class ChatMessage(Personal, Base):
+    __tablename__ = "chat_messages"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    at: Ts = ts(index=True)
+    role: Mapped[str] = mapped_column(String(4))  # moi | ia
+    text: Mapped[str] = mapped_column(Text)
+    data: Mapped[dict] = mapped_column(JSON, default=dict)  # carte d'ordre à confirmer, ou état précédent pour annuler
+
+
+# --- Courtier ----------------------------------------------------------------
+class BrokerAccount(Personal, Base):
+    """Compte chez un vrai courtier. Les clés sont chiffrées et ne ressortent jamais par l'API."""
+
+    __tablename__ = "broker_accounts"
+    __table_args__ = (UniqueConstraint("user_id", "mode", name="uq_broker_accounts_mode"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    mode: Mapped[str] = mapped_column(String(4))  # demo | live
+    secret: Mapped[bytes] = mapped_column(LargeBinary)
+    currency: Mapped[str] = mapped_column(String(3), default="EUR")
+    created_at: Ts = ts()
+    consent_at: TsN = ts_null()  # argent réel : majorité et risques confirmés
+    cap_eur: Mapped[float] = mapped_column(Float, default=1000.0)  # jamais plus d'argent engagé que ce plafond
+    autopilot: Mapped[bool] = mapped_column(Boolean, default=False)  # l'IA envoie sans demander
+    paused: Mapped[bool] = mapped_column(Boolean, default=False)  # arrêt d'urgence
+    pause_reason: Mapped[str] = mapped_column(String(300), default="")
+    last_trade_id: Mapped[int] = mapped_column(Integer, default=0)  # dernière transaction virtuelle déjà traitée
+    snapshot: Mapped[dict] = mapped_column(JSON, default=dict)
+    synced_at: TsN = ts_null()
+    error: Mapped[str] = mapped_column(String(300), default="")
+    day: Mapped[str] = mapped_column(String(10), default="")
+    day_start: Mapped[float] = mapped_column(Float, default=0.0)
+
+
+class BrokerOrder(Personal, Base):
+    """Un ordre passe une seule fois de « proposed » à « sending », et n'est jamais renvoyé ensuite : le courtier ne filtre pas les doublons."""
+
+    __tablename__ = "broker_orders"
+    __table_args__ = (UniqueConstraint("user_id", "mode", "client_id", name="uq_broker_orders_client"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    mode: Mapped[str] = mapped_column(String(4))
+    client_id: Mapped[str] = mapped_column(String(80))
+    symbol: Mapped[str] = mapped_column(String(32), index=True)
+    ticker: Mapped[str] = mapped_column(String(40))
+    name: Mapped[str] = mapped_column(String(200), default="")
+    side: Mapped[str] = mapped_column(String(4))
+    quantity: Mapped[float] = mapped_column(Float)
+    amount_eur: Mapped[float] = mapped_column(Float)  # estimation au moment de la proposition
+    origin: Mapped[str] = mapped_column(String(8))  # manual | ia
+    # proposed | sending | sent | filled | rejected | unknown | expired | cancelled
+    status: Mapped[str] = mapped_column(String(10), index=True)
+    reason: Mapped[str] = mapped_column(Text, default="")
+    error: Mapped[str] = mapped_column(String(300), default="")
+    broker_id: Mapped[str] = mapped_column(String(40), default="")
+    fill_qty: Mapped[float] = mapped_column(Float, default=0.0)
+    fill_value: Mapped[float | None] = mapped_column(Float, nullable=True)
+    created_at: Ts = ts(index=True)
+    expires_at: TsN = ts_null()
+    sent_at: TsN = ts_null()
+    closed_at: TsN = ts_null()
+
+
 # --- Moteur ------------------------------------------------------------------
 class EngineState(Base):
     __tablename__ = "engine_state"
