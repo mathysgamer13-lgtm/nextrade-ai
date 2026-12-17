@@ -21,7 +21,7 @@ self.addEventListener("message", (e) => {
 
 self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
-  if (e.request.method !== "GET" || url.origin !== location.origin || url.pathname.startsWith("/api")) return;
+  if (e.request.method !== "GET" || url.origin !== location.origin || url.pathname.startsWith("/api") || url.pathname.endsWith(".html")) return;
   if (e.request.mode === "navigate") {
     // La coque vient du cache : l'app s'ouvre aussitôt, même si le serveur gratuit est en train de se réveiller.
     e.respondWith(caches.match("/").then((r) => r || fetch(e.request)));

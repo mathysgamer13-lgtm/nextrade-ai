@@ -34,6 +34,7 @@ export default function Auth({ setup, google }: { setup: boolean; google: boolea
         <Field label="Mot de passe" type="password" required minLength={setup ? 12 : 1} autoComplete={setup ? "new-password" : "current-password"} hint={setup && "12 caractères minimum"} {...bind("password")} />
         <Button type="submit" kind="main" busy={busy} className="mt-2 w-full">{setup ? "Créer mon accès" : "Se connecter"}</Button>
       </form> : <Button kind="outline" onClick={() => setPass(true)}>Utiliser un mot de passe</Button>}
+      <a href="/confidentialite.html" className="mt-6 text-center text-[13px] text-brume underline">Confidentialité</a>
     </div>
   );
 }
