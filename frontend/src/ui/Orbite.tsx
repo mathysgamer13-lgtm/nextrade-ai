@@ -12,6 +12,7 @@ interface Ball { x: number; y: number; vx: number; vy: number; r: number; hold: 
 interface Ping { a: number; born: number; label: string; color: string; hit?: string }
 const GREEN = [31, 194, 139], RED = [242, 125, 118], GREY = [147, 167, 193];
 const short = (s: string) => s.replace(/(USDT|=X|=F)$/, "").replace(/^\^/, "").replace(/\..*$/, "").slice(0, 7);
+const one = (x: number) => { const v = Math.round(x * 1000) / 10; return `${v > 0 ? "+" : ""}${(v || 0).toFixed(1).replace(".", ",")} %`; };
 const hash = (s: string) => { let h = 7; for (const c of s) h = (h * 31 + c.charCodeAt(0)) % 9973; return h / 9973; };
 /** Teinte continue : neutre à zéro, pleine à ±8 %. */
 function tint(p: number) {
@@ -162,8 +163,8 @@ export function Orbite({ positions, cash, equity, ai, running, height = 340 }: {
               aria-label={`${p.name}, ${eur(p.value)}, ${pct(p.pnl_pct)}${p.strategy ? `, ${STRATS[p.strategy]}` : ""}`}
               className="chiffre absolute left-0 top-0 grid touch-pan-y cursor-grab place-content-center rounded-full border text-center leading-tight transition-colors duration-700 active:cursor-grabbing"
               style={{ width: r * 2, height: r * 2, color: `rgb(${c})`, borderColor: `rgb(${c} / .75)`, background: `radial-gradient(circle at 32% 26%, rgb(${c} / .42), rgb(${c} / .13) 62%), #0d1b2e` }}>
-              <span className="font-semibold text-papier" style={{ fontSize: Math.max(11, Math.min(17, r * 0.34)) }}>{short(p.symbol)}</span>
-              <span style={{ fontSize: Math.max(11, Math.min(15, r * 0.3)) }}>{pct(p.pnl_pct).replace(/,(\d)\d/, ",$1")}</span>
+              <span className="font-semibold text-papier" style={{ fontSize: Math.max(11, Math.min(17, r * 0.34)) }}>{p.market === "commodity" && p.name.length < 9 ? p.name : short(p.symbol)}</span>
+              <span style={{ fontSize: Math.max(11, Math.min(15, r * 0.3)) }}>{one(p.pnl_pct)}</span>
             </button>
           );
         })}
