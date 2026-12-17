@@ -28,14 +28,14 @@ def cmd_secrets(_):
 
 def cmd_tick(a):
     """Un cycle. Avec --if-stale, ne fait rien tant que le serveur principal travaille : sert de secours et de surveillance."""
-    from .api.system import engine_view
+    from .api.system import engine_clock
     from .db import session_scope
     from .engine.cycle import run_cycle
     from .notify import notify
     from .data.service import get_market_data
     get_market_data().load_cooldowns()
     with session_scope() as s:
-        e = engine_view(s)
+        e = engine_clock(s)
     age = e["age_seconds"]
     if a.if_stale and age is not None and age < a.if_stale:
         print(f"Moteur principal en marche, dernier cycle il y a {age:.0f} s")

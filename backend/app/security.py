@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from .config import get_settings
 from .db import get_db, utcnow
 from .models import AuditLog, LoginAttempt, User, UserSession
+from .tenant import set_uid
 
 COOKIE = "nt_session"
 # Paramètres adaptés à une instance de 512 Mo (recommandation minimale OWASP : 19 Mo, 2 itérations).
@@ -90,10 +91,22 @@ def user_from_token(s: Session, token: str | None) -> User | None:
     return s.get(User, row.user_id)
 
 
-def current_user(request: Request, s: Session = Depends(get_db)) -> User:
+def _session_user(request: Request, s: Session = Depends(get_db)) -> User:
     user = user_from_token(s, request.cookies.get(COOKIE))
     if not user:
         raise HTTPException(401, "Connexion requise")
+    return user
+
+
+async def current_user(user: User = Depends(_session_user)) -> User:
+    """Désigne le compte pour toute la suite de la requête. Fonction asynchrone : le contexte ainsi fixé est transmis à la route."""
+    set_uid(user.id)
+    return user
+
+
+def owner_only(user: User = Depends(current_user)) -> User:
+    if user.role != "owner":
+        raise HTTPException(403, "Réservé au propriétaire")
     return user
 
 

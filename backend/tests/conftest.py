@@ -13,12 +13,20 @@ from app.config import get_settings
 from app.data import service
 from app.data.service import MarketData
 from app.db import Base, make_engine, set_engine
+from app.tenant import acting
 
 from .fakes import FakeProvider
 
 
 @pytest.fixture(autouse=True)
-def db(tmp_path):
+def compte():
+    """Par défaut, un test agit pour le propriétaire."""
+    with acting(1):
+        yield
+
+
+@pytest.fixture(autouse=True)
+def db(tmp_path, compte):
     """SQLite par défaut ; PostgreSQL si TEST_DATABASE_URL est défini."""
     url = os.environ.get("TEST_DATABASE_URL") or f"sqlite:///{tmp_path}/t.db"
     get_settings.cache_clear()

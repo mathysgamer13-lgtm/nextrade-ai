@@ -1,3 +1,4 @@
+import contextvars
 import threading
 from dataclasses import replace
 from datetime import timedelta
@@ -109,7 +110,7 @@ def test_ordres_simultanes_sans_depense_excessive(seeded):
             errs.append(str(e))
         except Exception as e:  # noqa: BLE001
             errs.append("INATTENDU " + repr(e))
-    ts = [threading.Thread(target=go, args=(s_,)) for s_ in syms * 2]
+    ts = [threading.Thread(target=contextvars.copy_context().run, args=(go, s_)) for s_ in syms * 2]
     [t.start() for t in ts]; [t.join() for t in ts]
     assert not [e for e in errs if e.startswith("INATTENDU")], errs
     with session_scope() as s:
@@ -123,7 +124,7 @@ def test_ordres_simultanes_sans_depense_excessive(seeded):
 def test_l_ia_ne_touche_pas_aux_positions_manuelles(seeded):
     b = Broker(seeded)
     with session_scope() as s:
-        engine_state(s).ai_enabled = True
+        get_portfolio(s).ai_enabled = True
     b.execute(buy(stop_loss=stop_for(seeded, "BTCUSDT")))
     for side in ("buy", "sell"):
         with pytest.raises(OrderError, match="manuellement"):

@@ -8,21 +8,25 @@ from datetime import timedelta
 from typing import Callable
 
 import pandas as pd
-from sqlalchemy import delete, func, or_, select
+from sqlalchemy import and_, delete, func, or_, select
 
 from ..app_settings import load
 from ..brain.market import Context, Result, asset_result, latest_analyses, load_context, store
 from ..brain.memory import remember
+from ..brain.models import HORIZON
 from ..config import get_settings
 from ..data.base import INTERVAL_SECONDS, DataError, NotFound
 from ..data.service import MarketData, analysis_interval, get_market_data, group_of
 from ..data.yahoo import UNCLEAR
 from ..data.universe import discover, seed
 from ..db import session_scope, utcnow
-from ..models import (Analysis, Asset, AuditLog, Backtest, CandleCache, Decision, EngineRun, EquitySnapshot, Favorite, MemoryEvent, Notification, Position,
+from ..models import (Analysis, Asset, AuditLog, Backtest, CandleCache, Decision, EngineRun, EquitySnapshot, Favorite, MemoryEvent, Notification, Portfolio, Position,
                       Prediction, ScheduledJob)
 from ..notify import notify
 from ..trading.autotrader import remembered, run_entries, run_exits
+from ..events import emit
+from ..brain import experience
+from ..tenant import EVERYONE, OWNER_ID, acting
 from ..trading.broker import Broker, engine_state
 from ..trading.risk import pct
 from ..trading.valuation import get_portfolio, valuate
@@ -44,8 +48,31 @@ def done(name: str, status: str = "ok") -> None:
         s.add(j)
 
 
+def accounts() -> list[int]:
+    with session_scope() as s:
+        return list(s.scalars(select(Portfolio.id).order_by(Portfolio.id)))
+
+
+def for_each(uids, fn: Callable[[int], object]) -> tuple[dict[int, object], list[str]]:
+    """Même étape pour chaque compte. Un problème sur l'un n'empêche jamais de s'occuper des autres."""
+    out, errors = {}, []
+    for uid in uids:
+        try:
+            with acting(uid):
+                out[uid] = fn(uid)
+        except Exception as e:
+            log.exception("Compte %s", uid)
+            errors.append(f"{type(e).__name__}: {str(e)[:160]}")
+    return out, errors
+
+
 def run_cycle(trigger: str = "schedule", md: MarketData | None = None, owner: str | None = None, time_budget: float = 200) -> dict:
-    """Exécute un cycle si personne d'autre ne le fait déjà."""
+    """Exécute un cycle pour tous les comptes, si personne d'autre ne le fait déjà."""
+    with acting(None):  # aucun compte par défaut : chaque étape personnelle désigne le sien
+        return _run_cycle(trigger, md, owner, time_budget)
+
+
+def _run_cycle(trigger: str, md: MarketData | None, owner: str | None, time_budget: float) -> dict:
     owner = owner or lease.OWNER
     if not lease.acquire(owner):
         return {"status": "busy"}
@@ -59,6 +86,7 @@ def run_cycle(trigger: str = "schedule", md: MarketData | None = None, owner: st
         s.add(run)
         s.flush()
         rid = run.id
+    emit("cycle", "Nouveau passage du moteur", "Positions, puis marchés, puis décisions")
     stats: dict = {}
     if interrupted or (gap and gap > get_settings().engine_stale_seconds):
         _report_gap(gap, interrupted, trigger)
@@ -66,11 +94,14 @@ def run_cycle(trigger: str = "schedule", md: MarketData | None = None, owner: st
     deadline = time.monotonic() + time_budget
     status, error = "ok", ""
     steps: list[tuple[str, Callable]] = [
-        ("universe", lambda: _universe(md)), ("positions", lambda: Broker(md).refresh_positions()), ("predictions", lambda: _resolve(md)),
-        ("scan", lambda: _scan_and_trade(md, owner, deadline)), ("snapshot", _snapshot), ("maintenance", _maintenance)]
+        ("universe", lambda: _universe(md)), ("positions", lambda: _positions(md)), ("predictions", lambda: _resolve(md)),
+        ("scan", lambda: _scan_and_trade(md, owner, deadline)), ("lessons", lambda: _lessons(md)), ("snapshot", _snapshot), ("maintenance", _maintenance)]
     for name, fn in steps:
         try:
             stats[name] = fn()
+            if errs := stats[name].pop("account_errors", None):
+                status = "error"
+                error += "".join(f"[{name}] {e}\n" for e in errs)
         except Exception as e:  # une étape en échec ne doit pas empêcher les suivantes, surtout pas les stops
             log.exception("Étape %s", name)
             status = "error"
@@ -87,6 +118,8 @@ def run_cycle(trigger: str = "schedule", md: MarketData | None = None, owner: st
         if status == "error":
             remember(s, "error", "Erreur pendant un cycle du moteur", error[:1500])
     lease.release(owner)
+    n = (stats.get("scan") or {}).get("analysed", 0)
+    emit("cycle_end", f"Passage terminé : {n} actifs analysés", f"Prochain dans {get_settings().engine_interval_seconds // 60} minutes environ", analysed=n)
     return {"status": status, "run": rid, "stats": stats}
 
 
@@ -100,6 +133,20 @@ def _report_gap(gap: float | None, interrupted: int, trigger: str) -> None:
         remember(s, "incident", "Moteur relancé après une interruption", text, data={"gap_seconds": gap, "trigger": trigger})
     if gap and gap > get_settings().engine_stale_seconds:
         notify("engine", "Moteur relancé", text, "/serveur", dedupe_minutes=180)
+
+
+def _positions(md: MarketData) -> dict:
+    """Stops et objectifs de tous les comptes, IA active ou non."""
+    with acting(EVERYONE), session_scope() as s:
+        uids = sorted(set(s.scalars(select(Position.user_id))))
+    res, errors = for_each(uids, lambda uid: Broker(md).refresh_positions())
+    mine = res.get(OWNER_ID, {"checked": 0, "closed": [], "errors": []})
+    return mine | {"accounts": len(res), "account_errors": errors}
+
+
+def _lessons(md: MarketData) -> dict:
+    res, errors = for_each(accounts(), lambda uid: (experience.review_sales(md, uid), experience.second_look(md)))
+    return {"reviewed": sum(a for a, _ in res.values()), "second_look": sum(b for _, b in res.values()), "account_errors": errors}
 
 
 def _universe(md: MarketData) -> dict:
@@ -120,7 +167,10 @@ def _resolve(md: MarketData) -> dict:
     """Compare les prédictions arrivées à échéance au résultat réel."""
     with session_scope() as s:
         pend = [(p.id, p.symbol, p.interval, p.bar_ts, p.horizon, a.provider) for p, a in s.execute(
-            select(Prediction, Asset).join(Asset, Asset.symbol == Prediction.symbol).where(Prediction.resolved_at.is_(None)).order_by(Prediction.bar_ts).limit(400))]
+            select(Prediction, Asset).join(Asset, Asset.symbol == Prediction.symbol).where(Prediction.resolved_at.is_(None), or_(
+                *(and_(Prediction.grp == g, Prediction.bar_ts < utcnow() - timedelta(seconds=INTERVAL_SECONDS[i] * (HORIZON[g] + 1))) for g, i in (("crypto", "4h"), ("classic", "1d"))))
+            ).order_by(Prediction.bar_ts).limit(400))]
+        waiting = s.scalar(select(func.count()).select_from(Prediction).where(Prediction.resolved_at.is_(None))) or 0
     ready = [p for p in pend if utcnow() >= p[3] + timedelta(seconds=INTERVAL_SECONDS[p[2]] * (p[4] + 1))]
     n, by = 0, {}
     for p in ready:
@@ -145,14 +195,18 @@ def _resolve(md: MarketData) -> dict:
                 cost = _round_trip(s, sym)
                 row.resolved_at, row.outcome_return, row.outcome_up = utcnow(), ret - cost, ret - cost > 0
                 n += 1
+                if row.source.startswith("signal:"):
+                    _, strat, regime = row.source.split(":")
+                    experience.record(s, symbol=sym, market=s.get(Asset, sym).market, strategy=strat, regime=regime, bar_ts=bar, ret=ret - cost, source="signal")
                 if row.source == "ensemble" and not row.outcome_up and ret < -0.05:
                     remember(s, "error", f"Avis d'achat démenti : {sym}", f"L'actif a varié de {pct(ret)} dans les {horizon} bougies suivantes.", sym)
-    return {"resolved": n, "waiting": len(pend) - n}
+    return {"resolved": n, "waiting": waiting - n}
 
 
 def _round_trip(s, symbol: str) -> float:
     a = s.get(Asset, symbol)
-    fee = load(s, "fees").get(a.market)
+    with acting(OWNER_ID):
+        fee = load(s, "fees").get(a.market)
     return 2 * (fee.rate + fee.slippage)
 
 
@@ -163,7 +217,7 @@ def _pick(budget: int) -> list[Asset]:
     """
     now = utcnow()
     last = Asset.last_analyzed_at
-    with session_scope() as s:
+    with acting(EVERYONE), session_scope() as s:
         held, fav = list(s.scalars(select(Position.symbol))), list(s.scalars(select(Favorite.symbol)))
         out = list(s.scalars(select(Asset).where(Asset.symbol.in_(held), or_(last.is_(None), last < now - timedelta(minutes=14)))))
         for provider, quota, wait in (("binance", budget, timedelta(minutes=55)), ("yahoo", budget // 2, timedelta(hours=3))):
@@ -180,9 +234,13 @@ def _pick(budget: int) -> list[Asset]:
 
 def _scan_and_trade(md: MarketData, owner: str, deadline: float) -> dict:
     with session_scope() as s:
-        auto = load(s, "auto")
-        ctx: dict[str, Context] = {g: load_context(s, g, auto.min_score) for g in ("crypto", "classic")}
-        watched = set(s.scalars(select(Favorite.symbol))) | set(s.scalars(select(Position.symbol)))
+        ctx: dict[str, Context] = {g: load_context(s, g) for g in ("crypto", "classic")}
+    uids = accounts()
+    with acting(EVERYONE), session_scope() as s:
+        watched: dict[int, set[str]] = {u: set() for u in uids}
+        for m in (Favorite, Position):
+            for u, sym in s.execute(select(m.user_id, m.symbol)):
+                watched.setdefault(u, set()).add(sym)
     picks = _pick(get_settings().scan_budget)
     results: list[Result] = []
     names: dict[str, str] = {}
@@ -216,6 +274,8 @@ def _scan_and_trade(md: MarketData, owner: str, deadline: float) -> dict:
                 first = store(s, r)
                 new += first
                 results.append(r)
+        if ok:
+            emit("analysis", a.name, r.components[0]["detail"], a.symbol, score=r.score, verdict=r.verdict, regime=r.regime, market=a.market, price=r.price, new=first)
         if ok and first:
             _alerts(r, a, watched)
     if any(r.market != "crypto" for r in results):
@@ -228,12 +288,22 @@ def _scan_and_trade(md: MarketData, owner: str, deadline: float) -> dict:
     _data_guard(tried, len(provider_fails), skipped, len(picks))
 
     broker = Broker(md)
-    sold = run_exits(broker, results)
-    bought = run_entries(broker, results + remembered({r.symbol for r in results}))
-    return {"analysed": len(results), "new": new, "tried": tried, "skipped": skipped, "failures": fails[:12], "bought": bought, "sold": sold}
+    with session_scope() as s:
+        trading = list(s.scalars(select(Portfolio.id).where(Portfolio.ai_enabled).order_by(Portfolio.id)))
+    signals = results + remembered({r.symbol for r in results}) if trading else []
+    res, errors = for_each(trading, lambda uid: (run_exits(broker, results), run_entries(broker, signals)))
+    sold, bought = res.get(OWNER_ID, ([], []))
+    return {"analysed": len(results), "new": new, "tried": tried, "skipped": skipped, "failures": fails[:12], "bought": bought, "sold": sold, "accounts": len(trading),
+            "account_errors": errors}
 
 
-def _alerts(r: Result, a: Asset, watched: set[str]) -> None:
+def _alerts(r: Result, a: Asset, watched: dict[int, set[str]]) -> None:
+    for uid, symbols in watched.items():
+        with acting(uid):
+            _alert(r, a, symbols)
+
+
+def _alert(r: Result, a: Asset, watched: set[str]) -> None:
     if r.verdict == "buy":
         notify("opportunity", f"Opportunité : {a.name}", f"Score {r.score:.0f}/100 · {r.components[0]['detail']}", f"/actif/{a.symbol}", dedupe_minutes=720)
     if a.symbol in watched and (r.indicators.get("vol_rank") or 0) > 0.95:
@@ -261,39 +331,48 @@ def _data_guard(tried: int, failed: int, skipped: int, total: int) -> None:
 
 
 def _snapshot() -> dict:
+    res, errors = for_each(accounts(), lambda uid: _snapshot_one())
+    return {"equity": res.get(OWNER_ID), "accounts": len(res), "account_errors": errors}
+
+
+def _snapshot_one() -> float:
     today = utcnow().date().isoformat()
     tripped = ""
     with session_scope() as s:
-        pf, st, limits = get_portfolio(s), engine_state(s), load(s, "risk")
+        pf, limits = get_portfolio(s), load(s, "risk")
         v = valuate(s)
         if pf.day != today:
             pf.day, pf.day_start_equity = today, v.equity
         pf.peak_equity = max(pf.peak_equity, v.equity)
         v = valuate(s)
-        if not st.halted and v.drawdown <= -limits.max_drawdown:
+        if not pf.halted and v.drawdown <= -limits.max_drawdown:
             tripped = f"Perte de {pct(-v.drawdown)} depuis le plus haut (limite {pct(limits.max_drawdown)})"
-            st.halted, st.halt_reason, st.halted_at = True, tripped, utcnow()
+            pf.halted, pf.halt_reason, pf.halted_at = True, tripped, utcnow()
             remember(s, "incident", "Coupe-circuit déclenché", tripped + ". Aucun nouvel achat avant réarmement manuel.")
         last = s.scalar(select(EquitySnapshot).order_by(EquitySnapshot.id.desc()).limit(1))
         if last is None or utcnow() - last.at >= timedelta(minutes=14) or abs(last.equity - v.equity) > 0.002 * v.equity:
             s.add(EquitySnapshot(equity=v.equity, cash=v.cash, exposure=v.exposure, drawdown=v.drawdown))
     if tripped:
         notify("risk", "Coupe-circuit déclenché", tripped + ". Aucun nouvel achat avant votre accord.", "/risques")
-    return {"equity": round(v.equity, 2)}
+    return round(v.equity, 2)
 
 
 def _maintenance() -> dict:
     if not due("maintenance", timedelta(hours=24)):
         return {}
     now = utcnow()
-    with session_scope() as s:
+    with acting(EVERYONE), session_scope() as s:
+        # Écarts sans ordre et signaux déjà versés à l'expérience : très nombreux, inutiles après quelques jours.
+        s.execute(delete(Decision).where(Decision.outcome == "skipped", Decision.at < now - timedelta(days=14)))
+        s.execute(delete(Prediction).where(Prediction.source.startswith("signal:"), Prediction.resolved_at < now - timedelta(days=7)))
+        experience.clean(s)
         # Base gratuite limitée à 500 Mo : les transactions et les versions sont conservées, le reste est borné.
         for model, col, days in ((Analysis, Analysis.created_at, 30), (Decision, Decision.at, 365), (Notification, Notification.at, 60), (EngineRun, EngineRun.started_at, 21),
                                  (AuditLog, AuditLog.at, 180), (MemoryEvent, MemoryEvent.at, 730), (CandleCache, CandleCache.fetched_at, 30), (Backtest, Backtest.created_at, 120)):
             s.execute(delete(model).where(col < now - timedelta(days=days)))
         # Courbe du capital : un point par jour au-delà de 30 jours.
         day = func.date(EquitySnapshot.at)
-        keep = select(func.max(EquitySnapshot.id)).group_by(day)
+        keep = select(func.max(EquitySnapshot.id)).group_by(EquitySnapshot.user_id, day)
         s.execute(delete(EquitySnapshot).where(EquitySnapshot.at < now - timedelta(days=30), EquitySnapshot.id.not_in(keep)))
         # Actifs disparus des classements : ils ne sont plus analysés, sauf s'ils sont suivis.
         used = or_(Asset.symbol.in_(select(Position.symbol)), Asset.symbol.in_(select(Favorite.symbol)))

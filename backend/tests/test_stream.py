@@ -37,7 +37,7 @@ def test_flux_binance_reconnexion_et_relais(seeded):
             task = asyncio.create_task(hub.run(stop, f"ws://127.0.0.1:{port}"))
             await asyncio.sleep(0.2)
             assert not paths  # personne ne regarde : aucune connexion
-            hub.add(c)
+            hub.add(c, 1)
             for _ in range(60):
                 await asyncio.sleep(0.1)
                 if c.got:

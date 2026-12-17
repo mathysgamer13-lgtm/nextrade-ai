@@ -24,6 +24,12 @@ class Settings(BaseSettings):
     # Clé Fernet qui chiffre les sauvegardes.
     backup_key: str = ""
 
+    # Connexion avec Google (facultative). Sans ces deux valeurs, le bouton n'apparaît pas.
+    google_client_id: str = ""
+    google_client_secret: str = ""
+    public_url: str = ""  # adresse publique du site ; Render la fournit seul
+    render_external_url: str = ""
+
     session_days: int = 30
     allowed_origins: str = ""  # origines supplémentaires, séparées par des virgules
 
@@ -79,6 +85,14 @@ class Settings(BaseSettings):
                     "Secrets absents ou trop courts (24 caractères minimum) : " + ", ".join(w.upper() for w in weak)
                 )
         return self
+
+    @property
+    def google_enabled(self) -> bool:
+        return bool(self.google_client_id.strip() and self.google_client_secret.strip())
+
+    @property
+    def site_url(self) -> str:
+        return (self.public_url or self.render_external_url or "http://localhost:8000").strip().rstrip("/")
 
     @property
     def is_production(self) -> bool:

@@ -3,10 +3,11 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import JSON, Boolean, Float, ForeignKey, Index, Integer, LargeBinary, String, Text, UniqueConstraint
+from sqlalchemy import JSON, Boolean, Float, ForeignKey, Index, Integer, LargeBinary, String, Text, UniqueConstraint, false
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .db import Base, UTCDateTime, utcnow
+from .tenant import Personal, Shared, current_uid
 
 Ts = Mapped[datetime]
 TsN = Mapped[datetime | None]
@@ -23,11 +24,25 @@ def ts_null(**kw):
 # --- Comptes -----------------------------------------------------------------
 class User(Base):
     __tablename__ = "users"
+    __table_args__ = (UniqueConstraint("google_sub", name="uq_users_google_sub"),)
     id: Mapped[int] = mapped_column(primary_key=True)
     email: Mapped[str] = mapped_column(String(254), unique=True)
-    password_hash: Mapped[str] = mapped_column(String(255))
+    password_hash: Mapped[str] = mapped_column(String(255), default="")  # vide : connexion par Google uniquement
     preferences: Mapped[dict] = mapped_column(JSON, default=dict)
     created_at: Ts = ts()
+    name: Mapped[str] = mapped_column(String(80), default="", server_default="")
+    role: Mapped[str] = mapped_column(String(10), default="member", server_default="owner")  # owner | member
+    google_sub: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    last_login_at: TsN = ts_null()
+
+
+class Invitation(Base):
+    """Adresses autorisées à créer un compte avec Google."""
+
+    __tablename__ = "invitations"
+    email: Mapped[str] = mapped_column(String(254), primary_key=True)
+    created_at: Ts = ts()
+    used_at: TsN = ts_null()
 
 
 class UserSession(Base):
@@ -76,8 +91,9 @@ class Asset(Base):
     failures: Mapped[int] = mapped_column(Integer, default=0)
 
 
-class Favorite(Base):
+class Favorite(Personal, Base):
     __tablename__ = "favorites"
+    user_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False, default=current_uid, server_default="1")
     symbol: Mapped[str] = mapped_column(ForeignKey("assets.symbol", ondelete="CASCADE"), primary_key=True)
     created_at: Ts = ts()
 
@@ -119,6 +135,8 @@ class ProviderStatus(Base):
 
 # --- Portefeuille virtuel ----------------------------------------------------
 class Portfolio(Base):
+    """Un portefeuille par compte : `id` est le numéro du compte."""
+
     __tablename__ = "portfolio"
     id: Mapped[int] = mapped_column(primary_key=True)
     version: Mapped[int] = mapped_column(Integer, default=0)  # incrémenté en tête de transaction : verrou portable
@@ -131,12 +149,17 @@ class Portfolio(Base):
     day: Mapped[str] = mapped_column(String(10), default="")
     day_start_equity: Mapped[float] = mapped_column(Float, default=1000.0)
     created_at: Ts = ts()
+    ai_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    halted: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())  # coupe-circuit
+    halt_reason: Mapped[str] = mapped_column(String(300), default="", server_default="")
+    halted_at: TsN = ts_null()
 
 
-class Position(Base):
+class Position(Personal, Base):
     __tablename__ = "positions"
+    __table_args__ = (UniqueConstraint("user_id", "symbol", name="uq_positions_user_symbol"),)
     id: Mapped[int] = mapped_column(primary_key=True)
-    symbol: Mapped[str] = mapped_column(String(32), unique=True)
+    symbol: Mapped[str] = mapped_column(String(32))
     market: Mapped[str] = mapped_column(String(16))
     currency: Mapped[str] = mapped_column(String(8))
     qty: Mapped[float] = mapped_column(Float)
@@ -154,10 +177,11 @@ class Position(Base):
     last_price_at: Ts = ts()
 
 
-class Trade(Base):
+class Trade(Personal, Base):
     __tablename__ = "trades"
+    __table_args__ = (UniqueConstraint("user_id", "client_order_id", name="uq_trades_user_order"),)
     id: Mapped[int] = mapped_column(primary_key=True)
-    client_order_id: Mapped[str] = mapped_column(String(120), unique=True)
+    client_order_id: Mapped[str] = mapped_column(String(120))
     executed_at: Ts = ts(index=True)
     symbol: Mapped[str] = mapped_column(String(32), index=True)
     market: Mapped[str] = mapped_column(String(16))
@@ -182,7 +206,7 @@ class Trade(Base):
     quote_as_of: TsN = ts_null()
 
 
-class EquitySnapshot(Base):
+class EquitySnapshot(Personal, Base):
     __tablename__ = "equity_snapshots"
     id: Mapped[int] = mapped_column(primary_key=True)
     at: Ts = ts(index=True)
@@ -213,7 +237,7 @@ class Analysis(Base):
     ml: Mapped[dict] = mapped_column(JSON, default=dict)
 
 
-class Decision(Base):
+class Decision(Personal, Base):
     """Mémoire des décisions : exécutées, refusées par le Risk Manager ou abandonnées."""
 
     __tablename__ = "decisions"
@@ -222,13 +246,59 @@ class Decision(Base):
     symbol: Mapped[str] = mapped_column(String(32), index=True)
     side: Mapped[str] = mapped_column(String(4))
     origin: Mapped[str] = mapped_column(String(16))
-    outcome: Mapped[str] = mapped_column(String(10))  # executed | rejected
+    outcome: Mapped[str] = mapped_column(String(10))  # executed | rejected | skipped (écarté avant même de proposer l'ordre)
     amount_eur: Mapped[float | None] = mapped_column(Float, nullable=True)
     reason: Mapped[str] = mapped_column(Text, default="")
     checks: Mapped[list] = mapped_column(JSON, default=list)
     strategy: Mapped[str] = mapped_column(String(32), default="")
     score: Mapped[float | None] = mapped_column(Float, nullable=True)
     trade_id: Mapped[int | None] = mapped_column(ForeignKey("trades.id"), nullable=True)
+
+
+class Experience(Base):
+    """Ce qu'un signal d'achat a réellement donné. Commun à tous les comptes : un signal ne compte qu'une fois, même suivi par dix personnes."""
+
+    __tablename__ = "experiences"
+    __table_args__ = (UniqueConstraint("symbol", "strategy", "bar_ts", name="uq_experience_signal"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    symbol: Mapped[str] = mapped_column(String(32))
+    market: Mapped[str] = mapped_column(String(16))
+    grp: Mapped[str] = mapped_column(String(12), index=True)
+    strategy: Mapped[str] = mapped_column(String(32))
+    regime: Mapped[str] = mapped_column(String(12), default="")
+    bar_ts: Ts = mapped_column(UTCDateTime)
+    source: Mapped[str] = mapped_column(String(8))  # trade : achat réellement tenu jusqu'à la vente | signal : suivi sans achat
+    ret: Mapped[float] = mapped_column(Float)  # rendement net de frais
+    at: Ts = ts(index=True)
+
+
+class Lesson(Personal, Base):
+    """Bilan d'une vente de l'IA : ce qui a marché ou non, et ce qu'elle en fait."""
+
+    __tablename__ = "lessons"
+    __table_args__ = (UniqueConstraint("trade_id", name="uq_lessons_trade"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    trade_id: Mapped[int] = mapped_column(Integer)
+    at: Ts = ts(index=True)
+    symbol: Mapped[str] = mapped_column(String(32), index=True)
+    market: Mapped[str] = mapped_column(String(16))
+    grp: Mapped[str] = mapped_column(String(12))
+    strategy: Mapped[str] = mapped_column(String(32))
+    regime: Mapped[str] = mapped_column(String(12), default="")
+    won: Mapped[bool] = mapped_column(Boolean)
+    pnl_eur: Mapped[float] = mapped_column(Float)
+    ret: Mapped[float] = mapped_column(Float)
+    best: Mapped[float | None] = mapped_column(Float, nullable=True)  # meilleur écart atteint pendant la détention
+    worst: Mapped[float | None] = mapped_column(Float, nullable=True)
+    hours: Mapped[float] = mapped_column(Float)
+    tag: Mapped[str] = mapped_column(String(24))  # cause retenue, voir experience.CAUSES
+    title: Mapped[str] = mapped_column(String(200))
+    detail: Mapped[str] = mapped_column(Text, default="")
+    action: Mapped[str] = mapped_column(Text, default="")  # conséquence concrète sur les prochaines décisions
+    exit_price: Mapped[float] = mapped_column(Float)
+    entry_price: Mapped[float] = mapped_column(Float)
+    review_at: TsN = ts_null()  # second regard, une fois la suite connue
+    after: Mapped[float | None] = mapped_column(Float, nullable=True)  # variation de l'actif après la vente
 
 
 class Prediction(Base):
@@ -310,7 +380,7 @@ class ModelVersion(Base):
     retired_at: TsN = ts_null()
 
 
-class MemoryEvent(Base):
+class MemoryEvent(Shared, Base):
     __tablename__ = "memory_events"
     id: Mapped[int] = mapped_column(primary_key=True)
     at: Ts = ts(index=True)
@@ -321,7 +391,7 @@ class MemoryEvent(Base):
     data: Mapped[dict] = mapped_column(JSON, default=dict)
 
 
-class Backtest(Base):
+class Backtest(Personal, Base):
     __tablename__ = "backtests"
     id: Mapped[int] = mapped_column(primary_key=True)
     created_at: Ts = ts()
@@ -338,8 +408,9 @@ class EngineState(Base):
     lease_until: TsN = ts_null()
     heartbeat_at: TsN = ts_null()
     last_cycle_at: TsN = ts_null()
+    # Ces quatre colonnes ont été reprises dans `portfolio`, une par compte. Elles ne restent que pour pouvoir revenir à la version précédente.
     ai_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
-    halted: Mapped[bool] = mapped_column(Boolean, default=False)  # coupe-circuit
+    halted: Mapped[bool] = mapped_column(Boolean, default=False)
     halt_reason: Mapped[str] = mapped_column(String(300), default="")
     halted_at: TsN = ts_null()
     data_suspended: Mapped[bool] = mapped_column(Boolean, default=False)
@@ -366,14 +437,15 @@ class ScheduledJob(Base):
     last_status: Mapped[str] = mapped_column(String(300), default="")
 
 
-class Setting(Base):
+class Setting(Personal, Base):
     __tablename__ = "settings"
+    user_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False, default=current_uid, server_default="1")
     key: Mapped[str] = mapped_column(String(40), primary_key=True)
     value: Mapped[dict] = mapped_column(JSON)
 
 
 # --- Notifications -----------------------------------------------------------
-class Notification(Base):
+class Notification(Personal, Base):
     __tablename__ = "notifications"
     id: Mapped[int] = mapped_column(primary_key=True)
     at: Ts = ts(index=True)
@@ -385,7 +457,7 @@ class Notification(Base):
     push_status: Mapped[str] = mapped_column(String(40), default="")
 
 
-class PushSubscription(Base):
+class PushSubscription(Personal, Base):
     __tablename__ = "push_subscriptions"
     id: Mapped[int] = mapped_column(primary_key=True)
     endpoint: Mapped[str] = mapped_column(String(600), unique=True)

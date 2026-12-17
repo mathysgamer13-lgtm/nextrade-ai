@@ -18,7 +18,7 @@ from ..data.base import DataError
 from ..data.service import analysis_interval, get_market_data, group_of
 from ..db import get_db, session_scope
 from ..models import Analysis, Asset, Backtest, Decision, MemoryEvent, ModelVersion, Prediction, ScheduledJob, StrategyVersion, Trade, User
-from ..security import audit, current_user
+from ..security import audit, current_user, owner_only
 
 router = APIRouter(prefix="/api", tags=["nextrade brain"], dependencies=[Depends(current_user)])
 iso = lambda d: d.isoformat() if d else None  # noqa: E731
@@ -85,7 +85,7 @@ def analyses(limit: int = Query(40, ge=1, le=200), before: int | None = None, s:
 
 
 @router.get("/brain/decisions")
-def decisions(outcome: Literal["executed", "rejected"] | None = None, before: int | None = None, limit: int = Query(40, ge=1, le=200), s: Session = Depends(get_db)):
+def decisions(outcome: Literal["executed", "rejected", "skipped"] | None = None, before: int | None = None, limit: int = Query(40, ge=1, le=200), s: Session = Depends(get_db)):
     q = select(Decision, Asset.name, Trade.realized_pnl_eur).join(Asset, Asset.symbol == Decision.symbol, isouter=True).join(
         Trade, Trade.id == Decision.trade_id, isouter=True).order_by(Decision.id.desc())
     if outcome:
@@ -98,7 +98,7 @@ def decisions(outcome: Literal["executed", "rejected"] | None = None, before: in
 
 @router.get("/brain/predictions")
 def predictions(limit: int = Query(40, ge=1, le=200), s: Session = Depends(get_db)):
-    q = select(Prediction, Asset.name).join(Asset, Asset.symbol == Prediction.symbol).order_by(
+    q = select(Prediction, Asset.name).join(Asset, Asset.symbol == Prediction.symbol).where(~Prediction.source.startswith("signal:")).order_by(
         Prediction.resolved_at.desc().nulls_last(), Prediction.id.desc()).limit(limit)
     return [{"id": p.id, "symbol": p.symbol, "name": n, "source": p.source, "at": iso(p.bar_ts), "horizon": p.horizon, "interval": p.interval, "predicted_up": p.predicted_up,
              "prob": p.prob, "base_rate": p.base_rate, "resolved_at": iso(p.resolved_at), "outcome_up": p.outcome_up, "outcome_return": p.outcome_return} for p, n in s.execute(q)]
@@ -146,7 +146,7 @@ def versions(key: str, s: Session = Depends(get_db)):
 
 
 @router.post("/strategies/versions/{vid}/activate")
-def rollback(vid: int, s: Session = Depends(get_db), u: User = Depends(current_user)):
+def rollback(vid: int, s: Session = Depends(get_db), u: User = Depends(owner_only)):
     v = s.get(StrategyVersion, vid)
     if v is None:
         raise HTTPException(404, "Version introuvable")

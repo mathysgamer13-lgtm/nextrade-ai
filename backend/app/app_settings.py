@@ -5,6 +5,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
 from .models import Setting
+from .tenant import current_uid
 
 
 class Strict(BaseModel):
@@ -64,21 +65,28 @@ class NotifySettings(Strict):
     risk: bool = True
 
 
+class AccessSettings(Strict):
+    """Réservé au propriétaire : qui peut créer un compte avec Google."""
+    open: bool = False  # sinon, seules les adresses invitées
+    max_members: int = Field(20, ge=1, le=20)  # au-delà, l'hébergement gratuit ne suit plus
+
+
 SECTIONS: dict[str, type[BaseModel]] = {
     "risk": RiskLimits,
     "fees": Fees,
     "auto": AutoSettings,
     "notify": NotifySettings,
+    "access": AccessSettings,
 }
 
 
 def load(s: Session, key: str):
-    row = s.get(Setting, key)
+    row = s.get(Setting, (current_uid(), key))
     return SECTIONS[key].model_validate(row.value if row else {})
 
 
 def save(s: Session, key: str, value: BaseModel) -> None:
-    row = s.get(Setting, key)
+    row = s.get(Setting, (current_uid(), key))
     if row:
         row.value = value.model_dump()
     else:

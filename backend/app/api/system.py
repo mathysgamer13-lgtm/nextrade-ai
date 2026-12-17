@@ -6,7 +6,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
-from sqlalchemy import delete, func, select, text, update
+from sqlalchemy import delete, func, or_, select, text, update
 from sqlalchemy.orm import Session
 
 from ..app_settings import SECTIONS, load, save
@@ -20,6 +20,7 @@ from ..engine.loop import hub
 from ..models import Asset, AuditLog, EngineRun, Notification, Position, ProviderStatus, PushSubscription, ScheduledJob, User
 from ..notify import notify, push_configured, send_push, valid_endpoint
 from ..security import audit, current_user, require_engine_token
+from ..tenant import EVERYONE, acting
 from ..trading.broker import engine_state
 from ..trading.risk import correlation
 from ..trading.valuation import get_portfolio, valuate
@@ -29,15 +30,20 @@ router = APIRouter(prefix="/api", tags=["système"], dependencies=[Depends(curre
 iso = lambda d: d.isoformat() if d else None  # noqa: E731
 
 
-def engine_view(s: Session) -> dict:
+def engine_clock(s: Session) -> dict:
+    """Marche du moteur, commune à tous : ne contient rien de personnel."""
     st = engine_state(s)
     now, c = utcnow(), get_settings()
     age = (now - st.last_cycle_at).total_seconds() if st.last_cycle_at else None
     running = bool(st.lease_until and st.lease_until > now)
     state = "never" if age is None and not running else "running" if running else "ok" if age <= c.engine_stale_seconds else "stopped"
     return {"state": state, "last_cycle_at": iso(st.last_cycle_at), "age_seconds": age, "heartbeat_at": iso(st.heartbeat_at), "interval_seconds": c.engine_interval_seconds,
-            "ai_enabled": st.ai_enabled, "halted": st.halted, "halt_reason": st.halt_reason, "halted_at": iso(st.halted_at), "data_suspended": st.data_suspended,
-            "data_reason": st.data_reason}
+            "data_suspended": st.data_suspended, "data_reason": st.data_reason}
+
+
+def engine_view(s: Session) -> dict:
+    pf = get_portfolio(s)
+    return engine_clock(s) | {"ai_enabled": pf.ai_enabled, "halted": pf.halted, "halt_reason": pf.halt_reason, "halted_at": iso(pf.halted_at)}
 
 
 @public.head("/live", include_in_schema=False)
@@ -54,7 +60,7 @@ def health():
     try:
         with session_scope() as s:
             s.execute(text("SELECT 1"))
-            e = engine_view(s)
+            e = engine_clock(s)
     except Exception:
         raise HTTPException(503, "Base de données injoignable") from None
     return {"ok": True, "engine": e["state"], "engine_age_seconds": e["age_seconds"]}
@@ -64,7 +70,7 @@ def health():
 def tick():
     """Réveil externe. Répond aussitôt ; le cycle tourne en arrière-plan et le bail évite les doublons."""
     with session_scope() as s:
-        e = engine_view(s)
+        e = engine_clock(s)
     if e["state"] == "running" or (e["age_seconds"] or 1e9) < get_settings().engine_interval_seconds * 0.8:
         return {"status": "recent", "age_seconds": e["age_seconds"]}
     threading.Thread(target=run_cycle, args=("external",), daemon=True).start()
@@ -83,7 +89,7 @@ class Toggle(BaseModel):
 
 @router.post("/engine/ai")
 def ai(body: Toggle, s: Session = Depends(get_db), u: User = Depends(current_user)):
-    st = engine_state(s)
+    st = get_portfolio(s)
     if st.ai_enabled != body.enabled:
         st.ai_enabled = body.enabled
         audit(s, u.email, "ia.activation" if body.enabled else "ia.suspension")
@@ -94,11 +100,10 @@ def ai(body: Toggle, s: Session = Depends(get_db), u: User = Depends(current_use
 
 @router.post("/engine/rearm")
 def rearm(s: Session = Depends(get_db), u: User = Depends(current_user)):
-    st = engine_state(s)
-    if not st.halted:
-        raise HTTPException(409, "Le coupe-circuit n'est pas déclenché")
     pf = get_portfolio(s)
-    st.halted, st.halt_reason, st.halted_at = False, "", None
+    if not pf.halted:
+        raise HTTPException(409, "Le coupe-circuit n'est pas déclenché")
+    pf.halted, pf.halt_reason, pf.halted_at = False, "", None
     pf.peak_equity = valuate(s).equity  # sinon la même perte le déclencherait de nouveau au cycle suivant
     audit(s, u.email, "coupe_circuit.rearmement")
     remember(s, "params", "Coupe-circuit réarmé", "La perte maximale est désormais mesurée depuis la valeur actuelle.")
@@ -149,7 +154,7 @@ def risk():
 
 @router.get("/settings")
 def settings(s: Session = Depends(get_db)):
-    return {k: load(s, k).model_dump() for k in SECTIONS}
+    return {k: load(s, k).model_dump() for k in SECTIONS if k != "access"}
 
 
 @router.put("/settings/{section}")
@@ -204,6 +209,9 @@ def push_state(s: Session = Depends(get_db)):
 def subscribe(body: Subscription, s: Session = Depends(get_db), u: User = Depends(current_user)):
     if not valid_endpoint(body.endpoint):
         raise HTTPException(422, "Service de notification non reconnu")
+    with acting(EVERYONE):
+        # Un appareil ne reçoit que les alertes du dernier compte qui s'y est abonné.
+        s.execute(delete(PushSubscription).where(PushSubscription.endpoint == body.endpoint, PushSubscription.user_id != u.id))
     row = s.scalar(select(PushSubscription).where(PushSubscription.endpoint == body.endpoint))
     if row:
         row.p256dh, row.auth, row.failures = body.keys.p256dh, body.keys.auth, 0
@@ -237,7 +245,8 @@ def push_test():
 
 # --- Statut ------------------------------------------------------------------------------
 @router.get("/status")
-def status(s: Session = Depends(get_db)):
+def status(s: Session = Depends(get_db), u: User = Depends(current_user)):
+    owner = u.role == "owner"
     c, now = get_settings(), utcnow()
     runs = list(s.scalars(select(EngineRun).order_by(EngineRun.id.desc()).limit(30)))
     since = now - timedelta(hours=24)
@@ -255,16 +264,20 @@ def status(s: Session = Depends(get_db)):
     return {
         "engine": engine_view(s), "uptime_24h": min(1.0, hit / slots) if slots else None, "measured_since": iso(begin),
         "runs": [{"id": r.id, "started_at": iso(r.started_at), "finished_at": iso(r.finished_at), "runner": r.runner.split(":")[0], "trigger": r.trigger, "status": r.status,
-                  "gap_seconds": r.gap_seconds, "stats": r.stats, "error": r.error[:600]} for r in runs],
+                  "gap_seconds": r.gap_seconds, "stats": r.stats if owner else {}, "error": r.error[:600] if owner else ""} for r in runs],
         "providers": [{"provider": p.provider, "ok": p.ok, "last_ok_at": iso(p.last_ok_at), "last_error_at": iso(p.last_error_at), "last_error": p.last_error,
                        "cooldown_until": iso(p.cooldown_until) if p.cooldown_until and p.cooldown_until > now else None} for p in s.scalars(select(ProviderStatus))],
         "jobs": [{"name": j.name, "last_run_at": iso(j.last_run_at), "status": j.last_status} for j in s.scalars(select(ScheduledJob)) if j.name != "universe_cursor"],
         "stream": hub.stream_status, "database": {"kind": get_engine().dialect.name, "bytes": size},
-        "push_configured": push_configured(), "environment": c.environment, "server_time": now.isoformat(),
+        "push_configured": push_configured(), "owner": owner, "environment": c.environment, "server_time": now.isoformat(),
     }
 
 
 @router.get("/audit")
-def audit_log(limit: int = Query(50, ge=1, le=200), s: Session = Depends(get_db)):
+def audit_log(limit: int = Query(50, ge=1, le=200), s: Session = Depends(get_db), u: User = Depends(current_user)):
+    """Chacun voit ses propres actions. Le propriétaire voit en plus les connexions et les accès, jamais les ordres des autres."""
+    mine = AuditLog.actor == u.email
+    if u.role == "owner":
+        mine = or_(mine, AuditLog.action.startswith("connexion."), AuditLog.action.startswith("membre."), AuditLog.action.startswith("compte."))
     return [{"id": a.id, "at": iso(a.at), "actor": a.actor, "action": a.action, "detail": a.detail, "ip": a.ip} for a in s.scalars(
-        select(AuditLog).order_by(AuditLog.id.desc()).limit(limit))]
+        select(AuditLog).where(mine).order_by(AuditLog.id.desc()).limit(limit))]

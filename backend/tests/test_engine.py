@@ -17,11 +17,17 @@ from app.engine import backup, lease
 from app.engine.cycle import _data_guard, _resolve, _snapshot, run_cycle
 from app.models import (Analysis, Asset, EngineRun, EngineState, MemoryEvent, Notification, Portfolio, Position, Prediction, ProviderStatus, Trade)
 from app.trading.broker import Broker, Order, engine_state
+from app.trading.valuation import get_portfolio
 
 
 def state():
     with session_scope() as s:
         return engine_state(s)
+
+
+def halted():
+    with session_scope() as s:
+        return get_portfolio(s).halted
 
 
 def count(model, *where):
@@ -59,7 +65,7 @@ def test_l_ia_achete_seule_puis_respecte_la_suspension(seeded):
     run_cycle(md=seeded)
     assert count(Trade) == 0  # IA suspendue par défaut
     with session_scope() as s:
-        engine_state(s).ai_enabled = True
+        get_portfolio(s).ai_enabled = True
         for a in s.scalars(select(Asset)):
             a.last_analyzed_at = None
     r = run_cycle(md=seeded)
@@ -149,7 +155,7 @@ def test_coupe_circuit(seeded):
     with session_scope() as s:
         s.get(Portfolio, 1).cash = 840
     _snapshot()
-    assert state().halted and count(Notification, Notification.kind == "risk") == 1
+    assert halted() and count(Notification, Notification.kind == "risk") == 1
     _snapshot()
     assert count(Notification, Notification.kind == "risk") == 1
 
@@ -252,7 +258,7 @@ def test_coupure_reseau_totale_avec_les_vrais_fournisseurs(seeded, monkeypatch):
     for p in md.providers.values():
         p.limiter.rate = 1e6
     with session_scope() as s:
-        engine_state(s).ai_enabled = True
+        get_portfolio(s).ai_enabled = True
     r = run_cycle(md=md)
     assert r["status"] == "ok", r
     assert state().data_suspended and count(Trade) == 0
@@ -275,9 +281,9 @@ def test_signal_trouve_avant_l_activation(seeded, change, bought):
     with session_scope() as s:
         s.add(_signal(**{**change, "price": price * change.get("price", 1)}))
     b = Broker(seeded)
-    assert remembered(set()) == []  # IA suspendue
+    assert run_entries(b, remembered(set())) == []  # IA suspendue
     with session_scope() as s:
-        engine_state(s).ai_enabled = True
+        get_portfolio(s).ai_enabled = True
     assert len(run_entries(b, remembered(set()))) == bought
     assert run_entries(b, remembered(set())) == []  # jamais deux fois
 

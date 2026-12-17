@@ -13,7 +13,9 @@ from ..config import get_settings
 from ..data.base import Quote
 from ..data.service import get_market_data
 from ..db import session_scope, utcnow
+from ..events import listeners, recent
 from ..models import Asset, Favorite, Position
+from ..tenant import EVERYONE, acting
 from .cycle import due, run_cycle
 
 log = logging.getLogger("nextrade.loop")
@@ -61,33 +63,54 @@ class Hub:
 
     def __init__(self):
         self.clients: dict[object, set[str]] = {}
+        self.owners: dict[object, int] = {}
+        self.loop: asyncio.AbstractEventLoop | None = None
         self.changed = asyncio.Event()
         self.stream_status = {"state": "idle", "symbols": 0, "since": None, "last_message": None, "error": ""}
 
-    def add(self, ws) -> None:
-        self.clients[ws] = set()
+    def add(self, ws, uid: int) -> None:
+        self.clients[ws], self.owners[ws] = set(), uid
+        self.loop = asyncio.get_running_loop()
+        if self.publish not in listeners:
+            listeners.append(self.publish)
         self.changed.set()
 
     def remove(self, ws) -> None:
         self.clients.pop(ws, None)
+        self.owners.pop(ws, None)
         self.changed.set()
 
     def watch(self, ws, symbols: set[str]) -> None:
         self.clients[ws] = symbols
         self.changed.set()
 
-    async def broadcast(self, msg: dict, symbol: str | None = None) -> None:
+    def publish(self, msg: dict, uid: int | None) -> None:
+        """Appelé depuis le fil du moteur. Un événement personnel n'est envoyé qu'à son compte."""
+        if self.loop and self.loop.is_running() and self.clients:
+            asyncio.run_coroutine_threadsafe(self.broadcast(msg, uid), self.loop)
+
+    async def replay(self, ws) -> None:
+        """Dernières actions du moteur, pour que l'écran « En direct » ne s'ouvre pas vide."""
+        mine = [m for m, uid in list(recent) if uid in (None, self.owners.get(ws))][-25:]
+        await ws.send_text(json.dumps({"type": "replay", "items": mine}))
+
+    async def broadcast(self, msg: dict, uid: int | None = None) -> None:
         text = json.dumps(msg)
         for ws in list(self.clients):
+            if uid is not None and self.owners.get(ws) != uid:
+                continue
             try:
                 await asyncio.wait_for(ws.send_text(text), 5)
             except Exception:
                 self.remove(ws)
 
     async def symbols(self) -> list[str]:
+        uids = set(self.owners.values())
+
         def base():
-            with session_scope() as s:
-                return set(s.scalars(select(Asset.symbol).where(Asset.provider == "binance", Asset.symbol.in_(select(Position.symbol).union(select(Favorite.symbol))))))
+            with acting(EVERYONE), session_scope() as s:
+                mine = set(s.scalars(select(Position.symbol).where(Position.user_id.in_(uids)))) | set(s.scalars(select(Favorite.symbol).where(Favorite.user_id.in_(uids))))
+                return set(s.scalars(select(Asset.symbol).where(Asset.provider == "binance", Asset.symbol.in_(mine))))
         asked = set().union(*self.clients.values()) if self.clients else set()
         return sorted((await asyncio.to_thread(base)) | {x for x in asked if x.endswith("USDT") and x.isalnum()})[:60]
 
@@ -138,7 +161,7 @@ class Hub:
         get_market_data().remember_quote(q, persist=False)
         self.stream_status["last_message"] = now.isoformat()
         await self.broadcast({"type": "quote", "symbol": q.symbol, "price": q.price, "as_of": at.isoformat(), "received_at": now.isoformat(),
-                              "change": q.price / q.prev_close - 1 if q.prev_close else None, "provider": "binance", "realtime": True}, q.symbol)
+                              "change": q.price / q.prev_close - 1 if q.prev_close else None, "provider": "binance", "realtime": True})
 
 
 hub = Hub()

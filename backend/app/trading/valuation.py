@@ -8,12 +8,15 @@ from sqlalchemy.orm import Session
 
 from ..db import utcnow
 from ..models import Portfolio, Position
+from ..tenant import current_uid
 
 
 def get_portfolio(s: Session) -> Portfolio:
-    p = s.get(Portfolio, 1)
+    """Portefeuille du compte en cours, créé au premier accès."""
+    uid = current_uid()
+    p = s.get(Portfolio, uid)
     if p is None:
-        p = Portfolio(id=1, day=utcnow().date().isoformat())
+        p = Portfolio(id=uid, day=utcnow().date().isoformat())
         s.add(p)
         s.flush()
     return p

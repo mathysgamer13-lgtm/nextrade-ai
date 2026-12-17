@@ -8,9 +8,9 @@ from sqlalchemy import func, select
 from app.config import Settings
 from app.db import session_scope
 from app.main import app
-from app.models import AuditLog, EngineState, Trade, User, UserSession
+from app.models import AuditLog, Portfolio, Trade, User, UserSession
 
-PUBLIC = {"/api/auth/state", "/api/auth/setup", "/api/auth/login", "/api/auth/logout", "/api/health", "/api/engine/tick"}
+PUBLIC = {"/api/auth/state", "/api/auth/setup", "/api/auth/login", "/api/auth/logout", "/api/auth/google/start", "/api/auth/google/callback", "/api/health", "/api/engine/tick"}
 
 
 def routes():
@@ -208,7 +208,7 @@ def test_suspension_et_rearmement(auth):
     assert not auth.post("/api/engine/ai", json={"enabled": False}).json()["ai_enabled"]
     assert auth.post("/api/engine/rearm").status_code == 409
     with session_scope() as s:
-        s.get(EngineState, 1).halted = True
+        s.get(Portfolio, 1).halted = True
     assert not auth.post("/api/engine/rearm").json()["halted"]
     with session_scope() as s:
         assert s.scalar(select(func.count()).select_from(AuditLog).where(AuditLog.action == "ia.suspension")) == 1

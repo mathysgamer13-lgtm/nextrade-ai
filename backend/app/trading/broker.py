@@ -22,7 +22,9 @@ from ..data.base import DataError, Quote
 from ..data.service import MarketData, analysis_interval
 from ..db import session_scope, utcnow
 from ..models import Asset, Decision, EngineState, Portfolio, Position, Trade
+from ..events import emit
 from ..notify import notify
+from ..tenant import current_uid
 from .risk import OrderFacts, RiskDecision, RiskManager, correlation, daily_turnover, eur, pct
 from .valuation import get_portfolio, position_value, valuate
 
@@ -54,6 +56,7 @@ class Order:
 
 
 def engine_state(s: Session) -> EngineState:
+    """État du moteur, commun à tous les comptes. L'activation de l'IA et le coupe-circuit sont dans le portefeuille de chacun."""
     e = s.get(EngineState, 1)
     if e is None:
         e = EngineState(id=1)
@@ -133,7 +136,7 @@ class Broker:
     def _risk(self, s: Session, o: Order, a: Asset, quote: Quote, fx: float, facts: dict, amount: float, fee) -> RiskDecision:
         now = utcnow()
         val = valuate(s, {a.symbol: (quote.price, fx)})
-        st = engine_state(s)
+        st, pf = engine_state(s), get_portfolio(s)
         mine = next((i for i in val.items if i["position"].symbol == a.symbol), None)
         day = now.replace(hour=0, minute=0, second=0, microsecond=0)
         last = s.scalar(select(func.max(Trade.executed_at)).where(Trade.symbol == a.symbol))
@@ -141,8 +144,8 @@ class Broker:
                        now=now, quote=quote, cash=val.cash, equity=val.equity, exposure=val.exposure, position_value=mine["value"] if mine else 0.0,
                        n_positions=len(val.items), holds=mine is not None, day_return=val.day_return, drawdown=val.drawdown,
                        trades_today=s.scalar(select(func.count()).select_from(Trade).where(Trade.executed_at >= day)) or 0,
-                       minutes_since_last=(now - last).total_seconds() / 60 if last else None, halted=st.halted, halt_reason=st.halt_reason,
-                       data_suspended=st.data_suspended, data_reason=st.data_reason, ai_enabled=st.ai_enabled, **facts)
+                       minutes_since_last=(now - last).total_seconds() / 60 if last else None, halted=pf.halted, halt_reason=pf.halt_reason,
+                       data_suspended=st.data_suspended, data_reason=st.data_reason, ai_enabled=pf.ai_enabled, **facts)
         return RiskManager(load(s, "risk"), fee).evaluate(f)
 
     # --- Exécution ----------------------------------------------------------------
@@ -156,8 +159,8 @@ class Broker:
         try:
             with session_scope() as s:
                 get_portfolio(s)
-                s.execute(update(Portfolio).where(Portfolio.id == 1).values(version=Portfolio.version + 1))  # verrou
-                pf = s.get(Portfolio, 1, populate_existing=True)
+                s.execute(update(Portfolio).where(Portfolio.id == current_uid()).values(version=Portfolio.version + 1))  # verrou
+                pf = s.get(Portfolio, current_uid(), populate_existing=True)
                 if (t := s.scalar(select(Trade).where(Trade.client_order_id == o.client_order_id))) is not None:
                     return t
                 fee = load(s, "fees").get(a.market)
@@ -195,6 +198,7 @@ class Broker:
             with session_scope() as s:
                 s.add(Decision(symbol=a.symbol, side=o.side, origin=o.origin, outcome="rejected", amount_eur=amount, reason=rejected.reason,
                                checks=[c.__dict__ for c in rejected.checks], strategy=o.strategy, score=o.score))
+            emit("rejected", f"{'Achat' if o.side == 'buy' else 'Vente'} refusé{'' if o.side == 'buy' else 'e'} : {a.name}", rejected.reason, a.symbol, origin=o.origin, score=o.score)
             raise OrderError(rejected.reason, [c.__dict__ for c in rejected.checks])
         self._announce(t, a)
         return t
@@ -277,6 +281,7 @@ class Broker:
     @staticmethod
     def _announce(t: Trade, a: Asset) -> None:
         who = {"auto": "IA", "manual": "Manuel", "stop_loss": "Stop Loss", "take_profit": "Take Profit"}[t.origin]
+        emit(t.side, f"{'Achat' if t.side == 'buy' else 'Vente'} : {a.name}", t.reason, a.symbol, origin=t.origin, amount=t.notional_eur, pnl=t.realized_pnl_eur, pct=t.realized_pct)
         if t.side == "buy":
             notify("buy", f"Achat virtuel : {a.name}", f"{who} · {eur(t.notional_eur)} à {t.fill_price:.6g} {t.currency}", f"/actif/{a.symbol}")
         else:
@@ -355,7 +360,7 @@ class Broker:
         if abs(ratio - 1) < 1e-6:
             return None  # véritable mouvement de marché
         with session_scope() as s:
-            s.execute(update(Portfolio).where(Portfolio.id == 1).values(version=Portfolio.version + 1))
+            s.execute(update(Portfolio).where(Portfolio.id == current_uid()).values(version=Portfolio.version + 1))
             p = s.scalar(select(Position).where(Position.symbol == sym))
             if p is None or p.last_price_at != since:
                 return None

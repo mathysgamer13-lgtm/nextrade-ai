@@ -2,28 +2,49 @@
 from __future__ import annotations
 
 import logging
+from datetime import timedelta
 
 from sqlalchemy import select
 
 from ..app_settings import load
+from ..brain.experience import resting, size_factor
 from ..brain.market import Result
 from ..brain.strategies import STRATEGIES
 from ..data.base import DataError
 from ..db import session_scope, utcnow
+from ..events import emit
 from ..models import Asset, Decision, Position
 from ..data.service import group_of
 from ..brain.versions import active_versions
 from .broker import Broker, Order, OrderError, engine_state
 from .risk import position_size
-from .valuation import valuate
+from .valuation import get_portfolio, valuate
 
 log = logging.getLogger("nextrade.auto")
 
 
 def _allowed() -> bool:
     with session_scope() as s:
-        st = engine_state(s)
-        return st.ai_enabled
+        return get_portfolio(s).ai_enabled
+
+
+class Skips:
+    """Signaux écartés avant même de proposer un ordre. Chaque motif n'est noté qu'une fois par signal."""
+
+    def __init__(self):
+        with session_scope() as s:
+            self.known = {(d, r.split(" : ")[0]) for d, r in s.execute(select(Decision.symbol, Decision.reason).where(
+                Decision.outcome == "skipped", Decision.at > utcnow() - timedelta(hours=20)))}
+
+    def add(self, r: Result, why: str, detail: str = "") -> None:
+        if (r.symbol, why) in self.known:
+            return
+        self.known.add((r.symbol, why))
+        text = f"{why} : {detail}" if detail else why
+        with session_scope() as s:
+            s.add(Decision(symbol=r.symbol, side="buy", origin="auto", outcome="skipped", reason=text, strategy=r.best, score=r.score))
+            a = s.get(Asset, r.symbol)
+        emit("skipped", f"Pas d'achat : {a.name if a else r.symbol}", text, r.symbol, score=r.score)
 
 
 def run_exits(broker: Broker, results: list[Result]) -> list[str]:
@@ -48,15 +69,11 @@ def run_exits(broker: Broker, results: list[Result]) -> list[str]:
 
 
 def remembered(known: set[str]) -> list[Result]:
-    """Signaux encore valables trouvés lors des cycles précédents : IA alors suspendue, bourse fermée, plafond d'achats atteint."""
-    from datetime import timedelta
-
+    """Signaux encore valables trouvés lors des cycles précédents : IA alors suspendue, bourse fermée, plafond d'achats atteint. Communs à tous les comptes."""
     from ..brain.market import latest_analyses
     now = utcnow()
     out = []
     with session_scope() as s:
-        if not engine_state(s).ai_enabled:
-            return []
         light = latest_analyses(s, max_days=3, light=True)
         # Crypto : jusqu'à la clôture de la bougie suivante. Ailleurs : une journée de cotation, week-end compris.
         valid = [a.symbol for a in light.values() if a.symbol not in known and a.verdict in ("buy", "watch") and a.score >= 40
@@ -71,14 +88,25 @@ def remembered(known: set[str]) -> list[Result]:
 def run_entries(broker: Broker, results: list[Result]) -> list[str]:
     with session_scope() as s:
         auto, risk, fees = load(s, "auto"), load(s, "risk"), load(s, "fees")
-        st = engine_state(s)
-        if not st.ai_enabled or st.halted or st.data_suspended:
+        pf = get_portfolio(s)
+        if not pf.ai_enabled or pf.halted or engine_state(s).data_suspended:
             return []
         held = set(s.scalars(select(Position.symbol)))
         params = {g: {k: {**STRATEGIES[k].defaults, **v.params} for k, v in active_versions(s, g).items()} for g in ("crypto", "classic")}
     picks = sorted((r for r in results if r.buyable(auto.min_score) and r.market in auto.markets and r.symbol not in held),
                    key=lambda r: r.score, reverse=True)
     out: list[str] = []
+    skips = Skips()
+    for r in sorted(results, key=lambda r: r.score, reverse=True)[:40]:
+        best = next((x for x in r.signals if x["strategy"] == r.best), None)
+        if not best or not best["fresh"] or r.market not in auto.markets or r.symbol in held:
+            continue
+        if (best.get("live") or {}).get("paused"):
+            skips.add(r, "Stratégie en pause", f"{best['name']} perd en ce moment, {best['live']['mean'] * 100:+.1f} % par signal".replace(".", ","))
+        elif best["quality"] < 0.5:
+            skips.add(r, "Stratégie perdante", f"{best['name']} a un historique défavorable sur ce marché")
+        elif r.verdict != "avoid" and r.score < auto.min_score:
+            skips.add(r, "Score insuffisant", f"{r.score:.0f}/100, {auto.min_score:.0f} exigé")
     for r in picks[: auto.max_new_per_cycle * 3]:
         if len(out) >= auto.max_new_per_cycle or not _allowed():
             break
@@ -86,17 +114,23 @@ def run_entries(broker: Broker, results: list[Result]) -> list[str]:
         with session_scope() as s:
             a = s.get(Asset, r.symbol)
             # Un même signal refusé n'est pas représenté à chaque cycle.
-            if s.scalar(select(Decision.id).where(Decision.symbol == r.symbol, Decision.origin == "auto", Decision.side == "buy", Decision.at >= _bar_day(r)).limit(1)):
+            if s.scalar(select(Decision.id).where(Decision.symbol == r.symbol, Decision.origin == "auto", Decision.side == "buy", Decision.outcome != "skipped", Decision.at >= _bar_day(r)).limit(1)):
                 continue
+            rest = resting(s, r.symbol, r.market)
             val = valuate(s)
+        if rest:
+            skips.add(r, "Actif en pause", f"{rest[1]} perte{'s' if rest[1] > 1 else ''} de suite, réexaminé après le {rest[0]:%d/%m à %H:%M} UTC")
+            continue
         try:
             q = broker.md.get_quote(a.symbol, a.provider, 60)
         except DataError as e:
             log.info("Achat %s : %s", r.symbol, e)
             continue
         if q.market_open is False:
+            skips.add(r, "Marché fermé", "le signal sera réexaminé à l'ouverture")
             continue  # le signal sera réexaminé à l'ouverture
         if q.price > r.price + 1.5 * r.atr:
+            skips.add(r, "Trop tard", "le cours a déjà trop monté depuis le signal")
             continue  # le mouvement est déjà fait : acheter maintenant reviendrait à courir après le prix
         p = params[group_of(r.market)][r.best]
         stop = q.price - p["stop_atr"] * r.atr
@@ -105,12 +139,17 @@ def run_entries(broker: Broker, results: list[Result]) -> list[str]:
             continue
         # Sans historique suffisant, la stratégie est testée avec moitié moins de risque.
         scale = 1.0 if r.proven else 0.5
+        # L'expérience réelle module ensuite ce montant, sans jamais dépasser le risque autorisé.
+        factor = size_factor(next(x for x in r.signals if x["strategy"] == r.best))
+        scale = min(1.0, scale * factor)
         amount = round(position_size(val.equity, val.cash, val.exposure, q.price, stop, risk, fees.get(r.market), scale), 2)
         if amount < risk.min_order_eur:
+            skips.add(r, "Portefeuille plein", "plus assez de liquidités ou plafond d'investissement atteint")
             continue  # plus assez de place dans le portefeuille
         try:
             broker.execute(Order(r.symbol, "buy", oid, "auto", amount_eur=amount, stop_loss=stop, take_profit=take, strategy=r.best, regime=r.regime,
-                                 score=r.score, reason=f"{STRATEGIES[r.best].name}, score {r.score:.0f}/100" + ("" if r.proven else ", taille réduite faute de recul")))
+                                 score=r.score, reason=f"{STRATEGIES[r.best].name}, score {r.score:.0f}/100" + ("" if r.proven else ", taille réduite faute de recul")
+                                 + (", montant relevé par l'expérience" if factor > 1.05 else ", montant réduit par l'expérience" if factor < 0.95 else "")))
             out.append(r.symbol)
         except (OrderError, DataError) as e:
             log.info("Achat %s refusé : %s", r.symbol, e)
@@ -119,5 +158,4 @@ def run_entries(broker: Broker, results: list[Result]) -> list[str]:
 
 def _bar_day(r: Result):
     """Début de la fenêtre pendant laquelle un signal n'est proposé qu'une fois : la durée d'une bougie d'analyse."""
-    from datetime import timedelta
     return utcnow() - timedelta(hours=4 if r.market == "crypto" else 20)

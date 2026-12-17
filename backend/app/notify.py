@@ -13,6 +13,7 @@ from .app_settings import load
 from .config import get_settings
 from .db import session_scope, utcnow
 from .models import Notification, PushSubscription
+from .tenant import OWNER_ID, acting, uid_or_none
 
 log = logging.getLogger("nextrade.notify")
 # Seuls les services de push officiels sont contactés : une adresse arbitraire permettrait de viser un réseau interne.
@@ -32,10 +33,12 @@ def push_configured() -> bool:
 
 
 def notify(kind: str, title: str, body: str = "", url: str = "/", dedupe_minutes: int = 0) -> int | None:
-    """Enregistre et envoie. Ne lève jamais : une notification perdue ne doit pas interrompre le moteur."""
+    """Enregistre et envoie au compte en cours, ou au propriétaire s'il s'agit du moteur. Ne lève jamais : une notification perdue ne doit pas
+    interrompre le moteur."""
     from datetime import timedelta
+    uid = uid_or_none() or OWNER_ID
     try:
-        with session_scope() as s:
+        with acting(uid), session_scope() as s:
             if dedupe_minutes and s.scalar(select(Notification.id).where(
                     Notification.kind == kind, Notification.title == title[:160],
                     Notification.at > utcnow() - timedelta(minutes=dedupe_minutes)).limit(1)):
@@ -46,16 +49,17 @@ def notify(kind: str, title: str, body: str = "", url: str = "/", dedupe_minutes
             s.flush()
             nid = n.id
         if wanted:
-            threading.Thread(target=_push, args=(nid,), daemon=True).start() if get_settings().engine_runner == "web" else _push(nid)
+            threading.Thread(target=_push, args=(nid, uid), daemon=True).start() if get_settings().engine_runner == "web" else _push(nid, uid)
         return nid
     except Exception:
         log.exception("Notification perdue : %s", title)
         return None
 
 
-def _push(nid: int) -> None:
+def _push(nid: int, uid: int) -> None:
     try:
-        send_push(nid)
+        with acting(uid):
+            send_push(nid)
     except Exception:
         log.exception("Envoi push impossible")
 

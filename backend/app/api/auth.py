@@ -6,7 +6,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from ..config import get_settings
-from ..db import get_db
+from ..db import get_db, utcnow
 from ..models import User, UserSession
 from ..security import (COOKIE, audit, check_rate, client_ip, constant_equal, create_session, current_user, digest, hash_password, record_failure,
                         user_from_token, verify_password)
@@ -41,6 +41,7 @@ class Preferences(BaseModel):
     chart_type: str = Field("candles", pattern="^(candles|line)$")
     chart_interval: str = Field("1d", pattern="^(15m|1h|4h|1d)$")
     show_averages: bool = True
+    motion: bool = True
     hide_amounts: bool = False
 
 
@@ -51,7 +52,7 @@ def _strong(p: str) -> None:
         raise HTTPException(422, "Le mot de passe est trop répétitif")
 
 
-def _set_cookie(resp: Response, token: str) -> None:
+def set_cookie(resp: Response, token: str) -> None:
     c = get_settings()
     resp.set_cookie(COOKIE, token, max_age=c.session_days * 86400, httponly=True, secure=c.is_production, samesite="lax", path="/")
 
@@ -60,6 +61,8 @@ def _set_cookie(resp: Response, token: str) -> None:
 def state(request: Request, s: Session = Depends(get_db)):
     u = user_from_token(s, request.cookies.get(COOKIE))
     return {"needs_setup": not s.scalar(select(func.count()).select_from(User)), "authenticated": u is not None, "email": u.email if u else None,
+            "name": u.name if u else None, "role": u.role if u else None, "google_linked": bool(u and u.google_sub), "has_password": bool(u and u.password_hash),
+            "google_enabled": get_settings().google_enabled,
             "preferences": Preferences(**(u.preferences or {})).model_dump() if u else None}
 
 
@@ -73,11 +76,11 @@ def setup(body: Setup, request: Request, response: Response, s: Session = Depend
         record_failure(s, f"setup:{ip}", "setup")
         raise HTTPException(403, "Code d'installation incorrect")
     _strong(body.password)
-    u = User(id=1, email=body.email, password_hash=hash_password(body.password), preferences={})  # id fixe : un seul propriétaire possible
+    u = User(id=1, email=body.email, password_hash=hash_password(body.password), preferences={}, role="owner")  # id fixe : un seul propriétaire possible
     s.add(u)
     s.flush()
     audit(s, u.email, "compte.creation", ip=ip)
-    _set_cookie(response, create_session(s, u, request.headers.get("user-agent", "")))
+    set_cookie(response, create_session(s, u, request.headers.get("user-agent", "")))
     return {"email": u.email}
 
 
@@ -92,7 +95,8 @@ def login(body: Credentials, request: Request, response: Response, s: Session = 
         record_failure(s, *keys)
         raise HTTPException(401, "Adresse ou mot de passe incorrect")
     audit(s, u.email, "connexion.reussie", ip=ip)
-    _set_cookie(response, create_session(s, u, request.headers.get("user-agent", "")))
+    u.last_login_at = utcnow()
+    set_cookie(response, create_session(s, u, request.headers.get("user-agent", "")))
     return {"email": u.email}
 
 
@@ -108,13 +112,15 @@ def logout(request: Request, response: Response, s: Session = Depends(get_db)):
 def password(body: PasswordChange, request: Request, response: Response, s: Session = Depends(get_db), u: User = Depends(current_user)):
     key = f"mail:{u.email}"[:120]
     check_rate(s, key)
+    if not u.password_hash:
+        raise HTTPException(409, "Ce compte se connecte avec Google : il n'a pas de mot de passe")
     if not verify_password(u.password_hash, body.current):
         record_failure(s, key)
         raise HTTPException(403, "Mot de passe actuel incorrect")
     _strong(body.new)
     u.password_hash = hash_password(body.new)
     s.execute(delete(UserSession).where(UserSession.user_id == u.id))  # déconnecte tous les autres appareils
-    _set_cookie(response, create_session(s, u, request.headers.get("user-agent", "")))
+    set_cookie(response, create_session(s, u, request.headers.get("user-agent", "")))
     audit(s, u.email, "compte.mot_de_passe", ip=client_ip(request))
     return {"ok": True}
 

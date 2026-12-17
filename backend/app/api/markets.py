@@ -6,7 +6,6 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..app_settings import load
 from ..brain import indicators as ind
 from ..brain.market import asset_result, latest_analyses, load_context, store
 from ..data import universe
@@ -16,6 +15,7 @@ from ..db import get_db, session_scope, utcnow
 from ..engine.cycle import opportunities
 from ..models import Asset, Favorite, Position, QuoteRow, Trade, User
 from ..security import current_user
+from ..tenant import current_uid
 from .views import analysis_view, asset_view, quote_view, trade_view
 
 router = APIRouter(prefix="/api", tags=["marchés"], dependencies=[Depends(current_user)])
@@ -134,7 +134,7 @@ def analyse_now(symbol: str):
     """Analyse immédiate à la demande, avec exactement la même logique que le moteur."""
     with session_scope() as s:
         a = get_asset(s, symbol)
-        ctx = load_context(s, group_of(a.market), load(s, "auto").min_score)
+        ctx = load_context(s, group_of(a.market))
     try:
         r = asset_result(get_market_data(), a, ctx)
     except DataError as e:
@@ -149,13 +149,13 @@ def analyse_now(symbol: str):
 @router.put("/favorites/{symbol}")
 def add_favorite(symbol: str, s: Session = Depends(get_db)):
     get_asset(s, symbol)
-    if not s.get(Favorite, symbol):
+    if not s.get(Favorite, (current_uid(), symbol)):
         s.add(Favorite(symbol=symbol))
     return {"favorite": True}
 
 
 @router.delete("/favorites/{symbol}")
 def del_favorite(symbol: str, s: Session = Depends(get_db)):
-    if f := s.get(Favorite, symbol):
+    if f := s.get(Favorite, (current_uid(), symbol)):
         s.delete(f)
     return {"favorite": False}

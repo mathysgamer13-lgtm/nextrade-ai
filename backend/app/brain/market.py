@@ -15,6 +15,7 @@ from ..data.base import INTERVAL_SECONDS, DataError
 from ..data.service import analysis_interval, group_of
 from ..db import utcnow
 from ..models import Analysis, Asset, Prediction
+from ..tenant import OWNER_ID, acting
 from . import indicators as ind
 from .models import HORIZON, active_model, model_matrix
 from .strategies import STRATEGIES, positions
@@ -32,13 +33,19 @@ class Context:
     model_info: dict | None
     model: object | None
     min_score: float
+    live: dict = field(default_factory=dict)  # expérience réelle, voir experience.py
 
 
-def load_context(s: Session, grp: str, min_score: float) -> Context:
+def load_context(s: Session, grp: str, min_score: float | None = None) -> Context:
+    from ..app_settings import load
+    from .experience import live_stats
+    if min_score is None:  # les analyses sont communes : leur avis suit le réglage du propriétaire
+        with acting(OWNER_ID):
+            min_score = load(s, "auto").min_score
     v = active_versions(s, grp)
     info, model = active_model(s, grp)
     return Context(grp, {k: {**STRATEGIES[k].defaults, **x.params} for k, x in v.items()}, {k: x.version for k, x in v.items()},
-                   load_stats(s, grp), info if model is not None else None, model, min_score)
+                   load_stats(s, grp), info if model is not None else None, model, min_score, live_stats(s, grp))
 
 
 @dataclass
@@ -97,14 +104,18 @@ def analyse(symbol: str, market: str, tradable: bool, df: pd.DataFrame, ctx: Con
     if market == "crypto" and atr / price < 0.0015:
         raise DataError("Cours figés : jeton indexé sur une monnaie")
 
+    from .experience import live_for
     signals = []
     for key, params in ctx.params.items():
         pos = positions(key, df, params, f)
         invested = bool(pos[-1])
         age = int(len(pos) - 1 - np.flatnonzero(pos == 0)[-1]) if invested and (pos == 0).any() else (len(pos) if invested else 0)
         ev = evidence(ctx.stats, key, reg)
+        lv = live_for(ctx.live, key, reg)
         signals.append({"strategy": key, "name": STRATEGIES[key].name, "invested": invested, "fresh": invested and age <= 2,
-                        "age": age, "quality": round(ev.quality, 3), "trades": ev.trades, "expectancy": ev.expectancy,
+                        "age": age, "quality": round(ev.quality, 3),
+                        "live": {"n": lv.n, "days": lv.days, "mean": round(lv.mean, 5), "adj": round(lv.adj, 4), "paused": lv.paused} if lv else None,
+                        "trades": ev.trades, "expectancy": ev.expectancy,
                         "enough": ev.enough, "version": ctx.version_ids[key]})
 
     ml: dict = {"status": "none"}
@@ -114,7 +125,7 @@ def analyse(symbol: str, market: str, tradable: bool, df: pd.DataFrame, ctx: Con
               "algo": ctx.model_info["algo"], "model_id": ctx.model_info["id"], "horizon": ctx.model_info["horizon"]}
 
     live = [x for x in signals if x["invested"]]
-    best = max(live, key=lambda x: (x["fresh"], x["quality"]), default=None)
+    best = max(live, key=lambda x: (x["fresh"], x["quality"] + ((x["live"] or {}).get("adj") or 0)), default=None)
     comps = []
     if best:
         pts = 45 * best["quality"] * (1 if best["fresh"] else 0.5)
@@ -123,6 +134,10 @@ def analyse(symbol: str, market: str, tradable: bool, df: pd.DataFrame, ctx: Con
         comps.append(("Meilleure stratégie", pts, 45, f"{best['name']} : signal {'récent' if best['fresh'] else 'déjà ancien'} ; {proof}"))
     else:
         comps.append(("Meilleure stratégie", 0, 45, "Aucune stratégie n'est à l'achat"))
+    lv = best and best["live"]
+    if lv:
+        comps.append(("Expérience réelle", 45 * lv["adj"], 0, f"{lv['n']} signaux déjà suivis, {lv['mean'] * 100:+.1f} % en moyenne".replace(".", ",")
+                      + (" : stratégie mise en pause" if lv["paused"] else "")))
     comps.append(("Accord entre stratégies", 10 * min(1, max(0, len(live) - 1) / 2), 10, f"{len(live)} sur {len(signals)} à l'achat"))
     trend = (0.4 * (price > last["sma50"]) + 0.3 * bool(last["sma50"] > last["sma200"]) + 0.3 * bool(last["roc20"] > 0)) if pd.notna(last["sma200"]) else 0
     comps.append(("Tendance", 15 * trend, 15, ind.REGIMES[reg]))
@@ -142,7 +157,7 @@ def analyse(symbol: str, market: str, tradable: bool, df: pd.DataFrame, ctx: Con
 
     ok_ml = ml["status"] != "active" or ml["prob"] >= ml["base_rate"]
     verdict = "avoid"
-    if best and best["quality"] >= 0.5 and reg != "stress":
+    if best and best["quality"] >= 0.5 and not (lv and lv["paused"]) and reg != "stress":
         verdict = "buy" if tradable and best["fresh"] and ok_ml and score >= ctx.min_score else "watch"
 
     sup, res = ind.support_resistance(df)
@@ -169,6 +184,10 @@ def store(s: Session, r: Result) -> bool:
     common = dict(symbol=r.symbol, grp=grp, bar_ts=r.bar_ts, interval=r.interval, entry_price=r.price)
     if r.verdict == "buy":  # l'avis global n'est une prédiction de hausse que lorsqu'il recommande l'achat
         s.add(Prediction(source="ensemble", horizon=HORIZON[grp], predicted_up=True, **common))
+    for x in r.signals:
+        # Tout nouveau signal est suivi, même refusé ou issu d'une stratégie en pause : c'est ce qui permet de lui redonner sa chance.
+        if x["invested"] and x["age"] == 1:
+            s.add(Prediction(source=f"signal:{x['strategy']}:{r.regime}"[:40], horizon=HORIZON[grp], predicted_up=True, **common))
     if r.ml.get("status") == "active":
         s.add(Prediction(source=f"model:{r.ml['model_id']}", model_id=r.ml["model_id"], horizon=r.ml["horizon"],
                          predicted_up=r.ml["prob"] >= r.ml["base_rate"], prob=r.ml["prob"], base_rate=r.ml["base_rate"], **common))

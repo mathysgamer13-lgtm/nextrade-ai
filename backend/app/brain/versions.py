@@ -43,7 +43,7 @@ def activate(s: Session, new: StrategyVersion, why: str) -> None:
     new.status, new.activated_at, new.retired_at = "active", utcnow(), None
     s.flush()
     remember(s, "params", f"{STRATEGIES[new.strategy].name} : version {new.version} activée ({GROUPS[new.grp]})", why,
-             data={"strategy": new.strategy, "grp": new.grp, "version": new.version, "params": new.params})
+             data={"strategy": new.strategy, "grp": new.grp, "version": new.version, "params": new.params}, shared=True)
 
 
 def clustered_stats(rets: list[float], entries: list[pd.Timestamp]) -> dict:

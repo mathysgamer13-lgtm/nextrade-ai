@@ -33,8 +33,10 @@ from ..data.base import DataError
 from ..data.service import MarketData, analysis_interval, group_of
 from ..db import session_scope, utcnow
 from ..models import Asset, ModelVersion, Prediction, StrategyStat, StrategyVersion
+from ..tenant import OWNER_ID, acting
 from . import indicators as ind
 from . import models as mstore
+from .experience import hypotheses
 from .memory import remember
 from .strategies import STRATEGIES, grid
 from .versions import GROUPS, activate, active_versions, clustered_stats, next_version
@@ -59,7 +61,8 @@ def load_series(md: MarketData, grp: str, limit: int = 60) -> list[Series]:
     with session_scope() as s:
         q = select(Asset).where(Asset.active, Asset.tradable).order_by(Asset.turnover_eur.desc().nulls_last())
         assets = [a for a in s.scalars(q) if group_of(a.market) == grp]
-        fees: Fees = load_setting(s, "fees")
+        with acting(OWNER_ID):
+            fees: Fees = load_setting(s, "fees")
     # Mélange des marchés, sinon les actions les plus liquides occuperaient toute la sélection.
     buckets: dict[str, list[Asset]] = {}
     for a in assets:
@@ -141,7 +144,10 @@ def learn_strategies(s: Session, grp: str, series: list[Series], notify) -> dict
         act = _maybe_rollback(s, grp, key, act, series, end, notify)
         params_act = {**st.defaults, **act.params}
         best, best_t = None, -math.inf
-        trials = grid(key)
+        hints = hypotheses(s, grp, key, params_act)
+        trials = grid(key) + [h for h, _ in hints]
+        for _, why_h in hints:
+            remember(s, "learning", f"{st.name} : hypothèse tirée de l'expérience ({GROUPS[grp]})", why_h[0].upper() + why_h[1:] + ". Essayée sur l'historique pendant cette séance.")
         for p in trials:
             r = collect(series, key, p, t0, cut)["stats"]
             if r["trades"] >= 40 and r["t_stat"] > best_t:

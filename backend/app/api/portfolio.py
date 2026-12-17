@@ -15,7 +15,7 @@ from ..data.service import get_market_data
 from ..db import get_db, utcnow
 from ..models import Asset, EquitySnapshot, Portfolio, Position, QuoteRow, Trade, User
 from ..security import audit, current_user
-from ..trading.broker import Broker, Order, OrderError, engine_state
+from ..trading.broker import Broker, Order, OrderError
 from ..trading.valuation import get_portfolio, valuate
 from .views import quote_view, trade_view
 
@@ -171,8 +171,7 @@ def reset(body: Reset, u: User = Depends(current_user), s: Session = Depends(get
     pf.initial_cash = pf.cash = pf.peak_equity = pf.day_start_equity = body.initial_cash
     pf.realized_pnl = pf.fees_paid = 0.0
     pf.day, pf.created_at, pf.version = utcnow().date().isoformat(), utcnow(), pf.version + 1
-    st = engine_state(s)
-    st.halted, st.halt_reason, st.halted_at = False, "", None
+    pf.halted, pf.halt_reason, pf.halted_at = False, "", None
     audit(s, u.email, "portefeuille.remise_a_zero", {"initial": body.initial_cash})
     remember(s, "params", "Portefeuille virtuel remis à zéro", f"Nouveau capital : {body.initial_cash:.2f} €")
     return {"ok": True}

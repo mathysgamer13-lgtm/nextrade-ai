@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from starlette.middleware.gzip import GZipMiddleware
 
 from . import __version__
-from .api import auth, brain, markets, portfolio, system
+from .api import activity, auth, brain, google, markets, members, portfolio, system
 from .config import get_settings
 from .db import session_scope
 from .engine.loop import engine_loop, hub
@@ -90,20 +90,21 @@ async def unexpected(request: Request, exc: Exception):
     return JSONResponse({"detail": "Erreur interne. Le détail est dans les journaux du serveur."}, 500)
 
 
-for r in (auth.router, markets.router, portfolio.router, brain.router, system.public, system.router):
+for r in (auth.router, google.router, members.router, activity.router, markets.router, portfolio.router, brain.router, system.public, system.router):
     app.include_router(r)
 
 
 @app.websocket("/api/ws")
 async def ws(sock: WebSocket):
-    def check() -> bool:
+    def check() -> int | None:
         with session_scope() as s:
-            return user_from_token(s, sock.cookies.get(COOKIE)) is not None
-    if not same_origin(sock.headers.get("origin"), sock.headers.get("host")) or not await asyncio.to_thread(check):
+            u = user_from_token(s, sock.cookies.get(COOKIE))
+            return u.id if u else None
+    if not same_origin(sock.headers.get("origin"), sock.headers.get("host")) or (uid := await asyncio.to_thread(check)) is None:
         await sock.close(code=4401)
         return
     await sock.accept()
-    hub.add(sock)
+    hub.add(sock, uid)
     try:
         while True:
             raw = await sock.receive_text()
@@ -117,6 +118,8 @@ async def ws(sock: WebSocket):
                 hub.watch(sock, {str(x)[:20] for x in msg["symbols"][:60]})
             elif isinstance(msg, dict) and msg.get("type") == "ping":
                 await sock.send_text('{"type":"pong"}')
+            elif isinstance(msg, dict) and msg.get("type") == "replay":
+                await hub.replay(sock)
     except (WebSocketDisconnect, RuntimeError):
         pass
     finally:
