@@ -1,0 +1,40 @@
+@import "tailwindcss";
+
+@theme {
+  --color-nuit: #07111f;
+  --color-encre: #0d1b2e;
+  --color-relief: #14263e;
+  --color-ligne: #1f3450;
+  --color-brume: #93a7c1;
+  --color-papier: #e8eff7;
+  --color-emeraude: #1fc28b;
+  --color-corail: #f27d76;
+  --color-ambre: #e6b84a;
+  --font-sans: "IBM Plex Sans", system-ui, sans-serif;
+  --font-chiffre: "IBM Plex Sans Condensed", "IBM Plex Sans", system-ui, sans-serif;
+  --breakpoint-lg: 60rem;
+}
+
+@layer base {
+  html { background: var(--color-nuit); color: var(--color-papier); -webkit-text-size-adjust: 100%; }
+  body { font-family: var(--font-sans); font-size: 15px; line-height: 1.45; overscroll-behavior-y: none; -webkit-tap-highlight-color: transparent; }
+  /* 16 px minimum : en dessous, iOS zoome sur le champ. */
+  input, select, textarea { font-size: 16px; }
+  button { cursor: pointer; }
+  button:disabled { cursor: not-allowed; }
+  :focus-visible { outline: 2px solid var(--color-emeraude); outline-offset: 2px; }
+  input[type="number"]::-webkit-inner-spin-button { display: none; }
+  h1 { font-size: 1.55rem; font-weight: 600; letter-spacing: -0.015em; line-height: 1.2; }
+  h2 { font-size: 1.05rem; font-weight: 600; }
+}
+
+@utility chiffre { font-family: var(--font-chiffre); font-variant-numeric: tabular-nums; }
+@utility filet { border-color: var(--color-ligne); }
+
+.attente { background: var(--color-encre); animation: attente 1.4s ease-in-out infinite; }
+@keyframes attente { 50% { opacity: 0.45; } }
+.feuille { animation: feuille 0.22s cubic-bezier(0.2, 0.8, 0.2, 1); }
+@keyframes feuille { from { transform: translateY(24px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}

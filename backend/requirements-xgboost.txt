@@ -1,0 +1,2 @@
+# Facultatif : environ 300 Mo une fois installé, trop lourd pour l'instance gratuite de 512 Mo.
+xgboost>=3.0

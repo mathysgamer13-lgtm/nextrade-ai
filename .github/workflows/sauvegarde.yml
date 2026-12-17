@@ -1,0 +1,24 @@
+name: Sauvegarde
+# Copie quotidienne chiffrée : le fichier est illisible sans BACKUP_KEY, même si le dépôt est public.
+on:
+  schedule: [{ cron: "41 2 * * *" }]
+  workflow_dispatch:
+permissions: { contents: read }
+jobs:
+  sauvegarder:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      ENVIRONMENT: worker
+      ENGINE_RUNNER: github-actions
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      SECRET_KEY: ${{ secrets.SECRET_KEY }}
+      BACKUP_KEY: ${{ secrets.BACKUP_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13", cache: pip, cache-dependency-path: backend/requirements.txt }
+      - run: pip install -q -r requirements.txt && python -m app.cli backup ../sauvegarde
+        working-directory: backend
+      - uses: actions/upload-artifact@v4
+        with: { name: "nextrade-${{ github.run_id }}", path: sauvegarde, retention-days: 30, if-no-files-found: error }

@@ -1,0 +1,22 @@
+# Serveur permanent chez vous (mini-PC, Raspberry Pi 4 ou 5) : docker compose up -d
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: nextrade
+      POSTGRES_DB: nextrade
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Definissez POSTGRES_PASSWORD}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U nextrade"], interval: 5s, retries: 10 }
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on: { db: { condition: service_healthy } }
+    env_file: backend/.env
+    environment:
+      DATABASE_URL: postgresql://nextrade:${POSTGRES_PASSWORD}@db:5432/nextrade
+      LEARNING_EMBEDDED: "true"
+    ports: ["8000:8000"]
+volumes:
+  pgdata:

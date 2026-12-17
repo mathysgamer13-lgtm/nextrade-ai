@@ -1,0 +1,85 @@
+"""Réglages modifiables depuis l'application, validés puis stockés en base."""
+from __future__ import annotations
+
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy.orm import Session
+
+from .models import Setting
+
+
+class Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class RiskLimits(Strict):
+    risk_per_trade: float = Field(0.01, ge=0.001, le=0.05)  # perte max au stop / capital
+    max_position: float = Field(0.20, ge=0.02, le=0.5)
+    max_exposure: float = Field(0.80, ge=0.1, le=1.0)
+    max_positions: int = Field(8, ge=1, le=30)
+    max_daily_loss: float = Field(0.03, ge=0.005, le=0.2)
+    max_drawdown: float = Field(0.15, ge=0.03, le=0.5)
+    max_correlation: float = Field(0.85, ge=0.3, le=1.0)
+    max_fee_ratio: float = Field(0.01, ge=0.001, le=0.05)  # frais aller-retour / montant
+    max_turnover_share: float = Field(0.01, ge=0.0001, le=0.1)  # ordre / volume quotidien
+    min_turnover_eur: float = Field(200_000, ge=0, le=1e9)
+    min_order_eur: float = Field(10, ge=1, le=1000)
+    max_price_gap_atr: float = Field(6, ge=2, le=20)  # écart anormal depuis la dernière bougie
+    repeat_cooldown_minutes: int = Field(60, ge=1, le=10080)
+    max_trades_per_day: int = Field(20, ge=1, le=200)
+
+
+class Fee(Strict):
+    rate: float = Field(0.001, ge=0, le=0.02)
+    minimum: float = Field(0, ge=0, le=20)
+    slippage: float = Field(0.0005, ge=0, le=0.02)
+
+
+class Fees(Strict):
+    crypto: Fee = Fee(rate=0.001, minimum=0, slippage=0.0005)
+    stock: Fee = Fee(rate=0.001, minimum=0, slippage=0.0005)
+    etf: Fee = Fee(rate=0.001, minimum=0, slippage=0.0003)
+    forex: Fee = Fee(rate=0.0002, minimum=0, slippage=0.0001)
+    commodity: Fee = Fee(rate=0.0005, minimum=0, slippage=0.0004)
+
+    def get(self, market: str) -> Fee:
+        return getattr(self, market, self.stock)
+
+
+class AutoSettings(Strict):
+    min_score: float = Field(60, ge=40, le=95)
+    markets: list[str] = ["crypto", "stock", "etf", "forex", "commodity"]
+    max_new_per_cycle: int = Field(2, ge=1, le=10)
+
+
+class NotifySettings(Strict):
+    opportunity: bool = True
+    buy: bool = True
+    sell: bool = True
+    stop_loss: bool = True
+    take_profit: bool = True
+    volatility: bool = True
+    connection: bool = True
+    engine: bool = True
+    strategy: bool = True
+    risk: bool = True
+
+
+SECTIONS: dict[str, type[BaseModel]] = {
+    "risk": RiskLimits,
+    "fees": Fees,
+    "auto": AutoSettings,
+    "notify": NotifySettings,
+}
+
+
+def load(s: Session, key: str):
+    row = s.get(Setting, key)
+    return SECTIONS[key].model_validate(row.value if row else {})
+
+
+def save(s: Session, key: str, value: BaseModel) -> None:
+    row = s.get(Setting, key)
+    if row:
+        row.value = value.model_dump()
+    else:
+        s.add(Setting(key=key, value=value.model_dump()))

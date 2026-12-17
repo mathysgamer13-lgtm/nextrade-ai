@@ -1,0 +1,155 @@
+import { CircleAlert, RefreshCw, X } from "lucide-react";
+import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from "react";
+import { Link } from "react-router";
+import { ApiError } from "../lib/api";
+import { PROVIDERS, VERDICTS, duration, pct, price, time } from "../lib/format";
+import { useQuote } from "../lib/live";
+import type { Asset, Check, Quote, Verdict } from "../lib/types";
+
+export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
+export const tone = (x: number | null | undefined) => !x || Math.abs(x) < 1e-9 ? "text-papier" : x > 0 ? "text-emeraude" : "text-corail";
+
+export function Page({ title, aside, children }: { title: string; aside?: ReactNode; children: ReactNode }) {
+  useEffect(() => { document.title = `${title} · NEXTRADE AI`; }, [title]);
+  return (
+    <div className="mx-auto max-w-6xl px-4 pb-10 pt-4 lg:px-8 lg:pt-7">
+      <header className="mb-5 flex min-h-11 items-center justify-between gap-3"><h1>{title}</h1>{aside}</header>
+      {children}
+    </div>
+  );
+}
+export function Section({ title, aside, children, className }: { title?: string; aside?: ReactNode; children: ReactNode; className?: string }) {
+  return (
+    <section className={cx("mb-8", className)}>
+      {title && <div className="filet mb-1 flex min-h-11 items-center justify-between gap-3 border-b"><h2>{title}</h2>{aside}</div>}
+      {children}
+    </section>
+  );
+}
+export function Stat({ label, children, tone: t }: { label: string; children: ReactNode; tone?: string }) {
+  return <div className="min-w-0"><dt className="text-[13px] text-brume">{label}</dt><dd className={cx("chiffre text-[19px] font-medium leading-tight", t)}>{children}</dd></div>;
+}
+export const Stats = ({ children, className }: { children: ReactNode; className?: string }) => <dl className={cx("grid grid-cols-2 gap-x-6 gap-y-4 py-3 sm:grid-cols-3 lg:grid-cols-4", className)}>{children}</dl>;
+
+const KIND = {
+  main: "bg-emeraude text-nuit font-semibold active:bg-emeraude/80", quiet: "bg-relief text-papier active:bg-ligne", danger: "bg-corail text-nuit font-semibold active:bg-corail/80",
+  text: "text-emeraude px-0!", outline: "border border-ligne text-papier active:bg-relief",
+};
+export function Button({ kind = "quiet", busy, className, children, ...p }: ButtonHTMLAttributes<HTMLButtonElement> & { kind?: keyof typeof KIND; busy?: boolean }) {
+  return (
+    <button type="button" {...p} disabled={p.disabled || busy} aria-busy={busy} className={cx("inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-4 disabled:opacity-45", KIND[kind], className)}>
+      {busy && <RefreshCw size={16} className="animate-spin" aria-hidden />}{children}
+    </button>
+  );
+}
+export function Segmented<T extends string>({ value, options, onChange, label }: { value: T; options: [T, string][]; onChange: (v: T) => void; label: string }) {
+  return (
+    <div role="group" aria-label={label} className="-mx-4 flex gap-1 overflow-x-auto px-4 py-1 [scrollbar-width:none] lg:mx-0 lg:px-0">
+      {options.map(([v, l]) => (
+        <button key={v} type="button" aria-pressed={v === value} onClick={() => onChange(v)}
+          className={cx("min-h-11 shrink-0 rounded-lg px-3.5 text-[14px]", v === value ? "bg-relief font-medium text-papier" : "text-brume")}>{l}</button>
+      ))}
+    </div>
+  );
+}
+export function Toggle({ checked, onChange, label, detail, disabled }: { checked: boolean; onChange: (v: boolean) => void; label: string; detail?: string; disabled?: boolean }) {
+  return (
+    <button type="button" role="switch" aria-checked={checked} disabled={disabled} onClick={() => onChange(!checked)} className="filet flex min-h-13 w-full items-center justify-between gap-4 border-b py-2.5 text-left disabled:opacity-50">
+      <span><span className="block">{label}</span>{detail && <span className="block text-[13px] text-brume">{detail}</span>}</span>
+      <span className={cx("relative h-7 w-12 shrink-0 rounded-full transition-colors", checked ? "bg-emeraude" : "bg-ligne")}><span className={cx("absolute top-0.5 size-6 rounded-full bg-papier transition-[left]", checked ? "left-5.5" : "left-0.5")} /></span>
+    </button>
+  );
+}
+export function Field({ label, hint, error, suffix, ...p }: InputHTMLAttributes<HTMLInputElement> & { label: string; hint?: ReactNode; error?: string | null; suffix?: string }) {
+  const id = useId();
+  return (
+    <div className="mb-4">
+      <label htmlFor={id} className="mb-1.5 block text-[14px] text-brume">{label}</label>
+      <div className={cx("flex items-center rounded-lg border bg-encre focus-within:border-emeraude", error ? "border-corail" : "border-ligne")}>
+        <input id={id} aria-describedby={id + "d"} aria-invalid={!!error} {...p} className="chiffre min-h-12 w-full bg-transparent px-3.5 outline-none" />
+        {suffix && <span className="pr-3.5 text-brume">{suffix}</span>}
+      </div>
+      <div id={id + "d"} className={cx("mt-1 text-[13px]", error ? "text-corail" : "text-brume")}>{error ?? hint}</div>
+    </div>
+  );
+}
+export function Select({ label, children, ...p }: React.SelectHTMLAttributes<HTMLSelectElement> & { label: string }) {
+  const id = useId();
+  return <div className="mb-4"><label htmlFor={id} className="mb-1.5 block text-[14px] text-brume">{label}</label>
+    <select id={id} {...p} className="min-h-12 w-full rounded-lg border border-ligne bg-encre px-3">{children}</select></div>;
+}
+
+export const Skeleton = ({ rows = 5, h = "h-13" }: { rows?: number; h?: string }) => <div aria-label="Chargement" role="status">{Array.from({ length: rows }, (_, i) => <div key={i} className={cx("attente mb-2 rounded", h)} />)}</div>;
+export function Empty({ children, action }: { children: ReactNode; action?: ReactNode }) {
+  return <div className="max-w-prose py-6 text-brume">{children}{action && <div className="mt-4">{action}</div>}</div>;
+}
+export function Notice({ kind = "info", children, action }: { kind?: "info" | "warn" | "bad"; children: ReactNode; action?: ReactNode }) {
+  const c = { info: "border-ligne bg-encre", warn: "border-ambre/50 bg-ambre/8", bad: "border-corail/50 bg-corail/8" }[kind];
+  return (
+    <div role={kind === "bad" ? "alert" : undefined} className={cx("mb-4 flex items-start gap-3 rounded-lg border p-3.5 text-[14px]", c)}>
+      {kind !== "info" && <CircleAlert size={18} className={cx("mt-0.5 shrink-0", kind === "bad" ? "text-corail" : "text-ambre")} aria-hidden />}
+      <div className="min-w-0 flex-1">{children}</div>{action}
+    </div>
+  );
+}
+export function Failure({ error, retry }: { error: unknown; retry?: () => void }) {
+  const e = error as ApiError;
+  return <Notice kind="bad" action={retry && <button type="button" className="shrink-0 text-emeraude" onClick={retry}>Réessayer</button>}>{e.message}</Notice>;
+}
+/** Affiche chargement, erreur ou contenu ; conserve les données affichées si une actualisation échoue, en le signalant. */
+export function Query<T>({ q, children, rows }: { q: { data?: T; error: unknown; refetch: () => unknown }; children: (d: T) => ReactNode; rows?: number }) {
+  if (q.data !== undefined) return <>{q.error != null && <Notice kind="warn">Actualisation impossible : {(q.error as Error).message}. Les données affichées peuvent être dépassées.</Notice>}{children(q.data)}</>;
+  if (q.error) return <Failure error={q.error} retry={() => q.refetch()} />;
+  return <Skeleton rows={rows} />;
+}
+
+export function QuoteStatus({ q, long }: { q: Quote | null; long?: boolean }) {
+  if (!q) return <span className="text-brume">Aucun prix reçu</span>;
+  const age = Math.max(0, (Date.now() - +new Date(q.as_of)) / 1000);
+  const label = q.status === "live" ? "En direct" : q.status === "delayed" ? `Différé de ${duration(age)}` : q.status === "closed" ? "Marché fermé" : `Ancien : ${duration(age)}`;
+  const c = q.status === "live" ? "text-emeraude" : q.status === "stale" ? "text-ambre" : "text-brume";
+  return <span className={c}>{label}{long && <span className="text-brume">, {q.status === "live" ? time(q.as_of) : new Date(q.as_of).toLocaleString("fr-FR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}, {PROVIDERS[q.provider] ?? q.provider}</span>}</span>;
+}
+const VC: Record<Verdict, string> = { buy: "text-emeraude", watch: "text-ambre", avoid: "text-brume" };
+export const VerdictText = ({ v }: { v: Verdict }) => <span className={VC[v]}>{VERDICTS[v]}</span>;
+
+export function AssetRow({ a, showScore }: { a: Asset; showScore?: boolean }) {
+  const q = useQuote(a.symbol, a.quote, a.provider);
+  return (
+    <Link to={`/actif/${encodeURIComponent(a.symbol)}`} className="filet flex min-h-15 items-center gap-3 border-b py-2.5 active:bg-encre">
+      {showScore && <span className={cx("chiffre w-9 shrink-0 text-[21px] font-semibold", a.analysis ? VC[a.analysis.verdict] : "text-ligne")} aria-label={a.analysis ? `Score ${a.analysis.score}` : "Pas encore analysé"}>{a.analysis ? Math.round(a.analysis.score) : "–"}</span>}
+      <span className="min-w-0 flex-1"><span className="block truncate">{a.name}</span>
+        <span className="block truncate text-[13px] text-brume">{a.symbol}{showScore && a.analysis ? <>, <VerdictText v={a.analysis.verdict} /></> : <>, <QuoteStatus q={q} /></>}</span></span>
+      <span className="chiffre shrink-0 text-right"><span className="block">{q ? price(q.price, q.currency) : <span className="text-brume">Pas de prix</span>}</span>
+        <span className={cx("block text-[14px]", tone(q?.change))}>{q?.change != null ? pct(q.change) : ""}</span></span>
+    </Link>
+  );
+}
+export function Checks({ items, all }: { items: Check[]; all?: boolean }) {
+  const rows = all ? items : items.filter((c) => !c.ok);
+  return <ul>{rows.map((c) => <li key={c.name} className="filet flex gap-3 border-b py-2 text-[14px]"><span className={cx("w-14 shrink-0 font-medium", c.ok ? "text-emeraude" : "text-corail")}>{c.ok ? "Validé" : "Refusé"}</span><span><span className="block">{c.name}</span><span className="text-brume">{c.detail}</span></span></li>)}</ul>;
+}
+
+export function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => { const d = ref.current!; d.showModal(); document.body.style.overflow = "hidden"; return () => { document.body.style.overflow = ""; d.close(); }; }, []);
+  return (
+    <dialog ref={ref} onCancel={(e) => { e.preventDefault(); onClose(); }} onClick={(e) => e.target === ref.current && onClose()} aria-label={title}
+      className="feuille m-0 mt-auto max-h-[88dvh] w-full max-w-none overflow-y-auto rounded-t-2xl bg-encre p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] text-papier backdrop:bg-nuit/75 sm:m-auto sm:max-w-lg sm:rounded-2xl">
+      <div className="mb-3 flex items-center justify-between"><h2>{title}</h2><button type="button" aria-label="Fermer" onClick={onClose} className="-mr-2 grid size-11 place-items-center text-brume"><X size={20} /></button></div>
+      {children}
+    </dialog>
+  );
+}
+
+const ToastCtx = createContext<(m: string, bad?: boolean) => void>(() => {});
+export const useToast = () => useContext(ToastCtx);
+export function Toasts({ children }: { children: ReactNode }) {
+  const [t, set] = useState<{ m: string; bad?: boolean; k: number } | null>(null);
+  const show = useCallback((m: string, bad?: boolean) => set({ m, bad, k: Date.now() }), []);
+  useEffect(() => { if (!t) return; const id = setTimeout(() => set(null), t.bad ? 7000 : 3500); return () => clearTimeout(id); }, [t]);
+  return <ToastCtx.Provider value={show}>{children}
+    <div aria-live="polite" className="pointer-events-none fixed inset-x-0 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-50 flex justify-center px-4 lg:bottom-8">
+      {t && <div key={t.k} className={cx("feuille pointer-events-auto max-w-md rounded-lg px-4 py-3 shadow-lg", t.bad ? "bg-corail text-nuit" : "bg-papier text-nuit")} onClick={() => set(null)}>{t.m}</div>}
+    </div></ToastCtx.Provider>;
+}

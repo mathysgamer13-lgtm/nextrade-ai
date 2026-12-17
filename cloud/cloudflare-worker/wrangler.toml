@@ -1,0 +1,10 @@
+name = "nextrade-reveil"
+main = "worker.js"
+compatibility_date = "2026-06-01"
+
+[triggers]
+crons = ["*/5 * * * *"]
+
+[vars]
+APP_URL = "https://votre-app.onrender.com"
+# Le jeton se définit avec : npx wrangler secret put ENGINE_TOKEN
