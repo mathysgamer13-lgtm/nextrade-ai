@@ -6,6 +6,7 @@ Aucune consigne ne peut desserrer les limites de risque au-delà des profils pro
 from __future__ import annotations
 
 import calendar
+import logging
 import re
 import unicodedata
 from dataclasses import dataclass, field
@@ -21,10 +22,11 @@ from ..models import Analysis, Asset, Decision, Favorite, Lesson, Position, Trad
 from ..tenant import current_uid
 from ..trading.risk import eur, pct
 from ..trading.valuation import get_portfolio, valuate
-from . import experience
+from . import experience, llm
 from .market import latest_analyses
 from .strategies import STRATEGIES
 
+log = logging.getLogger("nextrade.dialogue")
 PROFILES = {  # identiques à ceux de l'écran Auto Trader
     "prudent": (dict(risk_per_trade=0.01, max_position=0.2, max_exposure=0.8, max_daily_loss=0.03, max_drawdown=0.15), 60),
     "équilibré": (dict(risk_per_trade=0.02, max_position=0.25, max_exposure=0.9, max_daily_loss=0.05, max_drawdown=0.2), 55),
@@ -158,9 +160,26 @@ class Dialogue:
         with session_scope() as s:
             before = {"mandate": load(s, "mandate").model_dump(), "auto": load(s, "auto").model_dump(), "risk": load(s, "risk").model_dump(), "ai": get_portfolio(s).ai_enabled}
         question = "?" in text
-        parts = [p.strip() for p in re.split(r"[;\n!]|\.(?=\s|$)|\?|(?:,\s*(?:et |puis |mais )?|\s(?:et|puis|mais) )(?=(?:n'|ne |evit|garde|achet|vend|invest|pas plus|privil|favoris|mise |arret|mets|sois|prend|fais|jamais|laisse|oublie|concentre))", plain(text)) if p.strip()]
+        if llm.enabled():
+            try:
+                acts = llm.translate(text, self.context())
+            except Exception as e:  # noqa: BLE001 : toute panne du modèle renvoie aux règles
+                log.warning("Modèle de langage indisponible : %s", str(e)[:200])
+                acts = None
+            if acts:
+                for a in acts:
+                    try:
+                        self.act(a, text, out)
+                    except (KeyError, TypeError, ValueError):
+                        continue
+                if out.said or out.cards:
+                    return self.finish(out, before)
+        parts = [p.strip() for p in re.split(r"[;\n!]|\.(?=\s|$)|\?|(?:,\s*(?:et |puis |mais )?|\s(?:et|puis|mais) )(?=(?:j'aimerais|je veux|je voudrais|aussi |n'|ne |evit|garde|achet|vend|invest|pas plus|privil|favoris|mise |arret|mets|sois|prend|fais|jamais|laisse|oublie|concentre))", plain(text)) if p.strip()]
         for p in parts[:6]:
             self.one(p, question, out)
+        return self.finish(out, before)
+
+    def finish(self, out: Turn, before: dict) -> Turn:
         if out.cards and out.cards[0]["side"] == "buy":
             out.said.append("Rien n'est acheté tant que vous n'avez pas confirmé.")
         if not out.said:
@@ -196,6 +215,11 @@ class Dialogue:
             return say(self.recap())
         if has(r"que (fais|fait)|tu fais quoi|en ce moment|quoi de neuf"):
             return say(self.doing())
+        if has(r"benefices?|gains?|profits?|gagne|plus-value") and has(r"\b(vend\w*|encaiss\w*|prends?|prendre|recupere\w*|securise\w*)\b") and not self.asset(re.sub(r"\b(actions?|positions?)\b", " ", t)):
+            m = has(r"(\d+(?:[.,]\d+)?)\s*(?:%|pour ?cent)")
+            return self.take_gain(float(m.group(1).replace(",", ".")) if m else None, say)
+        if (m := has(rf"{NUM}\s*(?:€|euros)?")) and has(r"valeur|vaut|vaudra|portefeuille|capital|atteint|atteindre|arrive a|arrete[- ]toi|t'arretes?|stop a|jusqu'a") and has(r"atteint|atteindre|arrive|arrete|vaut|vaudra|jusqu'a|stop|objectif|monte|amene"):
+            return self.goal(t, number(m), False, say, target=True)
         if has(r"\b(quand|des que|lorsque|si)\b(?! possible| tu peux)") and has(rf"\b(?:vends?|vendre|{VERBS})\b"):
             return say("Je ne sais pas retenir un ordre avec une condition. Chaque position a déjà un stop et un objectif de gain qui vendent tout seuls : vous pouvez les changer dans Portefeuille.")
         if has(rf"pas plus de|maximum|au plus") and has(NUM) and (a := self.asset(re.sub(NUM, " ", t))):
@@ -250,39 +274,118 @@ class Dialogue:
         if not out.said and not out.cards and len(t) < 60 and (a := self.asset(t)):
             say(f"Que voulez-vous faire avec {a.name} ? Dites par exemple « privilégie {a.name} », « évite {a.name} », « achète 50 € {de(a.name)} » ou « que penses-tu {de(a.name)} ? ».")
 
+    # --- Modèle de langage --------------------------------------------------------------
+    def context(self) -> str:
+        with session_scope() as s:
+            names = list(s.scalars(select(Asset.name).join(Position, Position.symbol == Asset.symbol)))
+        return "positions ouvertes : " + (", ".join(names) or "aucune") + ". Résumé des consignes : " + self.recap()
+
+    def act(self, a: dict, text: str, out: Turn) -> None:
+        say, k = out.said.append, a["type"]
+        num = lambda x: float(x) if x not in (None, "") else None  # noqa: E731
+        found = lambda: (self.theme(fold(a["theme"])) or (None, []))[1] if a.get("theme") else [x for n in a.get("assets") or [] if (x := self.asset(fold(str(n))))]  # noqa: E731
+        if k == "goal":
+            d = int(a["days"]) if a.get("days") else None
+            if a.get("target_value_eur"):
+                return self.set_goal(num(a["target_value_eur"]), "target", d, say)
+            return self.set_goal(num(a.get("gain_pct") or a.get("gain_eur")), "pct" if a.get("gain_pct") else "eur", d, say)
+        if k == "take_gain":
+            return self.take_gain(num(a.get("pct")), say)
+        if k in ("prefer", "avoid"):
+            xs = found()
+            if not xs:
+                return say("Je n'ai pas reconnu l'actif. Donnez-moi son nom exact ou son symbole, par exemple AIR.PA pour Airbus.")
+            th = self.theme(fold(a["theme"]))[0] if a.get("theme") and self.theme(fold(a["theme"])) else ""
+            return self.prefer(xs, say, th, bool(a.get("everything"))) if k == "prefer" else self.avoid(xs, say)
+        if k == "markets":
+            if a["market"] not in MNAMES or a["how"] not in ("only", "no", "yes"):
+                raise ValueError
+            return self.markets(a["market"], a["how"], say)
+        if k == "max_order":
+            return self.put(say, max_order_eur=max(1.0, num(a["eur"])), text=f"Compris : jamais plus de {eur(num(a['eur']))} par achat.")
+        if k == "reserve":
+            return self.put(say, reserve_eur=max(0.0, num(a["eur"])), text=f"Compris : je laisse toujours {eur(num(a['eur']))} de côté, sans les investir.")
+        if k == "risk":
+            lvl = {"prudent": "prudent", "equilibre": "équilibré", "dynamique": "dynamique"}[fold(a["level"])]
+            return self.profile(lvl, say)
+        if k == "ai":
+            return self.ai(bool(a["on"]), say)
+        if k == "buy":
+            x, amount = self.asset(fold(str(a["asset"]))), num(a.get("eur"))
+            if x is None:
+                return say("Je n'ai pas reconnu l'actif. Donnez-moi son nom exact ou son symbole, par exemple AIR.PA pour Airbus.")
+            if not amount or amount <= 0:
+                return say(f"Pour quel montant ? Par exemple « achète 50 € {de(x.name)} ».")
+            if not x.tradable:
+                return say(f"{x.name} est un indice : il ne s'achète pas directement. Demandez-moi plutôt un ETF qui le suit.")
+            out.cards.append({"side": "buy", "symbol": x.symbol, "name": x.name, "amount_eur": round(amount, 2), "market": x.market})
+            return say(f"J'ai préparé l'achat de {eur(amount)} {de(x.name)}.")
+        if k == "sell":
+            frac = {0.25: "le quart", 0.5: "la moitie"}.get(num(a.get("fraction")) or 1.0, "")
+            return self.sell(f"vends {frac} {'tout' if fold(str(a.get('asset'))) in ('all', 'tout') else fold(str(a.get('asset')))}", say, out)
+        if k == "forget":
+            w = a.get("what")
+            return self.forget({"goal": "objectif", "reserve": "reserve", "max_order": "maximum", "take_gain": "encaisser benefice", "all": "toutes"}.get(w) or fold(str(a.get("asset") or "")), say)
+        if k == "ask":
+            topic, x = a.get("topic"), a.get("asset")
+            fx = fold(str(x)) if x else ""
+            if topic == "opinion" and x and (y := self.asset(fx)):
+                return say(self.opinion(y))
+            if topic == "why":
+                return say(self.why(fx or "rien"))
+            if topic in ("status", "learned", "doing", "recap"):
+                return say(getattr(self, topic)())
+            return self.one("aide", False, out)
+        if k == "unsupported":
+            # Le modèle ne rédige rien : les règles répondent, ou disent qu'elles n'ont pas compris.
+            return self.one(plain(text), "?" in text, out)
+
     # --- Consignes ----------------------------------------------------------------------
     def put(self, say, text: str, **kw) -> None:
         with session_scope() as s:
             save(s, "mandate", Mandate(**(load(s, "mandate").model_dump() | kw)))
         say(text)
 
-    def goal(self, t: str, v: float, percent: bool, say) -> None:
+    @staticmethod
+    def days(t: str) -> int | None:
+        if m := re.search(r"(?:en|dans|sous|d'ici)\s*(?:les? )?(\d+)\s*(jours?|semaines?|mois|ans?)", t):
+            return int(m.group(1)) * {"j": 1, "s": 7, "m": 30, "a": 365}[m.group(2)[0]]
+        if m := re.search(r"(?:par|ce|cette|en un|en une|d'ici (?:un|une)|dans (?:un|une))\s*(jour|semaine|mois|annee|an)\b", t):
+            return {"jour": 1, "semaine": 7, "mois": 30, "annee": 365, "an": 365}[m.group(1)]
+        if re.search(r"aujourd'hui|demain", t):
+            return 1
+        if m := re.search(r"fin (?:du|de la|de l'|de) ?(semaine|mois|annee)", t):
+            d = utcnow().date()
+            return max(1, {"semaine": 6 - d.weekday(), "mois": calendar.monthrange(d.year, d.month)[1] - d.day, "annee": (d.replace(month=12, day=31) - d).days}[m.group(1)])
+        return None
+
+    def goal(self, t: str, v: float, percent: bool, say, target: bool = False) -> None:
+        self.set_goal(v, "pct" if percent else "target" if target else "eur", self.days(t), say)
+
+    def set_goal(self, v: float, kind: str, days: int | None, say) -> None:
         with session_scope() as s:
             now = valuate(s).equity
-        gain = now * v / 100 if percent else v
+        gain = now * v / 100 if kind == "pct" else v - now if kind == "target" else v
+        if kind == "target" and gain <= 0:
+            return say(f"Le portefeuille vaut déjà {eur(now)}, au-dessus de {eur(v)}. Donnez-moi une valeur plus haute.")
         if gain <= 0:
             return say("Donnez-moi un objectif positif.")
-        days, by = None, ""
-        if m := re.search(r"(?:en|dans|sous|d'ici)\s*(?:les? )?(\d+)\s*(jours?|semaines?|mois|ans?)", t):
-            days = int(m.group(1)) * {"j": 1, "s": 7, "m": 30, "a": 365}[m.group(2)[0]]
-        elif m := re.search(r"(?:par|ce|cette|en un|en une|d'ici (?:un|une)|dans (?:un|une))\s*(jour|semaine|mois|annee|an)\b", t):
-            days = {"jour": 1, "semaine": 7, "mois": 30, "annee": 365, "an": 365}[m.group(1)]
-        elif re.search(r"aujourd'hui|demain", t):
-            days = 1
-        elif m := re.search(r"fin (?:du|de la|de l'|de) ?(semaine|mois|annee)", t):
-            d = utcnow().date()
-            days = max(1, {"semaine": 6 - d.weekday(), "mois": calendar.monthrange(d.year, d.month)[1] - d.day, "annee": (d.replace(month=12, day=31) - d).days}[m.group(1)])
-        if days:
-            by = (utcnow() + timedelta(days=days)).date().isoformat()
+        by = (utcnow() + timedelta(days=days)).date().isoformat() if days else ""
         rate = gain / max(now, 1)
         self.put(lambda _: None, "", goal_eur=round(gain, 2), goal_from=round(now, 2), goal_set=utcnow().date().isoformat(), goal_by=by)
-        txt = f"Objectif noté : {eur(gain)} de gain, soit {pct(rate) if rate < 10 else f'{rate:.0f} fois'} {"du" if rate < 10 else "le"} capital actuel" + (f", d'ici le {'/'.join(reversed(by.split('-')))}" if by else "") + ". Une fois atteint, j'arrête d'acheter et je vous préviens. "
+        head = f"Objectif noté : atteindre {eur(v)}, soit {eur(gain)} de gain" if kind == "target" else f"Objectif noté : {eur(gain)} de gain"
+        txt = head + f", {pct(rate) if rate < 10 else f'{rate:.0f} fois'} {'du' if rate < 10 else 'le'} capital actuel" + (f", d'ici le {'/'.join(reversed(by.split('-')))}" if by else "") + ". Une fois atteint, j'arrête d'acheter et je vous préviens. "
         yearly = (1 + rate) ** (365 / days) - 1 if days and rate < 5 else None
         if yearly is not None and yearly > 0.5 or rate > 0.5:
             txt += "Soyons francs : c'est très ambitieux. Sur le long terme, la bourse mondiale rapporte en moyenne moins de 10 % par an. Je ne prendrai pas plus de risques pour y arriver, car c'est ainsi qu'on perd tout."
         else:
             txt += "C'est un cap, pas une promesse : je ne peux garantir aucun gain, et je ne prendrai pas plus de risques pour y arriver."
         say(txt)
+
+    def take_gain(self, p: float | None, say) -> None:
+        p = min(500.0, max(1.0, p or 10.0))
+        self.put(say, take_gain=p / 100, text=f"Compris : dès qu'une de mes positions gagne {p:.0f} %, je la vends pour encaisser le bénéfice et le réinvestir ailleurs. "
+                 "Un bénéfice encaissé tôt est souvent plus petit : dites-moi un autre pourcentage si vous voulez.")
 
     def profile(self, name: str, say) -> None:
         risk, score = PROFILES[name]
@@ -336,6 +439,8 @@ class Dialogue:
             m = load(s, "mandate")
             if re.search(r"objectif|benefice|gain", t):
                 m.goal_eur, m.goal_by, m.goal_set, m.goal_from, txt = None, "", "", 0.0, "Objectif effacé."
+            elif re.search(r"encaiss|benefice", t):
+                m.take_gain, txt = None, "Je ne vends plus automatiquement au premier bon bénéfice : je garde mes positions tant que leur signal tient."
             elif re.search(r"reserve|cote", t):
                 m.reserve_eur, txt = 0, "Réserve effacée : tout le capital peut être investi."
             elif re.search(r"limite|maximum|max|plafond|par achat", t):
@@ -392,6 +497,8 @@ class Dialogue:
             rows.append(f"{eur(m.max_order_eur)} au plus par achat")
         if m.reserve_eur:
             rows.append(f"{eur(m.reserve_eur)} toujours de côté")
+        if m.take_gain:
+            rows.append(f"encaisser chaque position à +{m.take_gain * 100:.0f} %")
         rows.append("acheter parmi " + ", ".join(MNAMES[x] for x in auto.markets))
         return "Vos consignes : " + " ; ".join(rows) + "."
 
@@ -474,4 +581,4 @@ def summary(s: Session) -> dict:
     names = dict(s.execute(select(Asset.symbol, Asset.name).where(Asset.symbol.in_(m.prefer + m.avoid))).all())
     got = valuate(s).equity - m.goal_from if m.goal_eur else 0
     return {"goal": {"eur": m.goal_eur, "done": got, "by": m.goal_by} if m.goal_eur else None, "prefer": [{"symbol": x, "name": names.get(x, x)} for x in m.prefer],
-            "avoid": [{"symbol": x, "name": names.get(x, x)} for x in m.avoid], "max_order_eur": m.max_order_eur, "reserve_eur": m.reserve_eur or None, "markets": load(s, "auto").markets}
+            "avoid": [{"symbol": x, "name": names.get(x, x)} for x in m.avoid], "max_order_eur": m.max_order_eur, "reserve_eur": m.reserve_eur or None, "take_gain": m.take_gain, "markets": load(s, "auto").markets}

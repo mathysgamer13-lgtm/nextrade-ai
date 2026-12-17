@@ -54,6 +54,11 @@ class Settings(BaseSettings):
     kraken_rest: str = "https://api.kraken.com"
     frankfurter_rest: str = "https://api.frankfurter.dev/v1"
 
+    # Compréhension des messages par un modèle de langage (facultatif). Compatible OpenAI ; Groq par défaut, offre gratuite.
+    llm_api_key: str = ""
+    llm_base_url: str = "https://api.groq.com/openai/v1"
+    llm_model: str = "openai/gpt-oss-120b"
+
     static_dir: str = "../frontend/dist"
 
     @field_validator("database_url")

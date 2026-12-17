@@ -20,3 +20,4 @@ services:
       - { key: VAPID_SUBJECT, sync: false }
       - { key: GOOGLE_CLIENT_ID, sync: false }
       - { key: GOOGLE_CLIENT_SECRET, sync: false }
+      - { key: LLM_API_KEY, sync: false }

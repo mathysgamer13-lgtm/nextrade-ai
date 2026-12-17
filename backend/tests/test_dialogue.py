@@ -135,7 +135,7 @@ def test_conversation_complete(auth, seeded):
 @pytest.mark.parametrize("text,cards", [
     ("investis 100 euros dans l'or et 50 euros dans Tesla", [("GC=F", 100), ("TSLA", 50)]),
     ("mets 20 euros dans le dogecoin, 30 € dans le bitcoin et 40 euros sur Airbus", [("DOGEUSDT", 20), ("BTCUSDT", 30), ("AIR.PA", 40)]),
-    ("achète pour 30 balles de Dogecoin", [("DOGEUSDT", 30)]), ("achète 2 actions Apple", []), ("est-ce que je devrais acheter 50 € d'Apple ?", []), ("vends quand tu gagnes 10 %", []), ("n'investis pas plus de 50 euros dans Tesla", [])])
+    ("achète pour 30 balles de Dogecoin", [("DOGEUSDT", 30)]), ("achète 2 actions Apple", []), ("est-ce que je devrais acheter 50 € d'Apple ?", []), ("n'investis pas plus de 50 euros dans Tesla", [])])
 def test_montants_et_actifs_bien_associes(seeded, text, cards):
     t, m, a, _ = ask(seeded, text)
     assert [(c["symbol"], c["amount_eur"]) for c in t.cards] == cards, t.said
@@ -158,3 +158,72 @@ def test_que_ne_veut_pas_toujours_dire_seulement(seeded):
 def test_phrase_longue_sans_rien_perdre(seeded):
     t, m, a, _ = ask(seeded, "j'aimerais que tu fasses 50 € de bénéfice ce mois-ci, privilégie Nvidia, garde 100 € de côté et évite les cryptos")
     assert m.goal_eur == 50 and m.prefer == ["NVDA"] and m.reserve_eur == 100 and "crypto" not in a.markets and len(t.said) == 4
+
+
+def test_la_phrase_de_mathys(seeded):
+    assert ask(seeded, "vends quand tu gagnes 10 %")[1].take_gain == 0.1
+    assert not ask(seeded, "vends Tesla quand elle monte de 10 %")[0].cards
+    t, m, *_ = ask(seeded, "J'aimerais que tu prenne l'initiative de vendre les action quand tu a atteint de bon benefice pour pouvoir investir plus etc et j'aimerais que tu t'arrete quand on aura atteint les 10000 euros du valeur du portefeuille")
+    assert m.take_gain == 0.1 and m.goal_eur == pytest.approx(9000) and len(t.said) == 2, t.said
+    assert ask(seeded, "encaisse tes bénéfices à 15 %")[1].take_gain == 0.15
+    assert ask(seeded, "arrête de vendre au premier bénéfice, oublie l'encaissement")[1].take_gain is None
+    assert "déjà" in ask(seeded, "arrête-toi quand le portefeuille vaut 500 €")[0].said[0]
+
+
+def test_encaissement_automatique(seeded):
+    from app.trading.autotrader import run_exits
+    from app.trading.broker import Broker, Order
+    b = Broker(seeded)
+    p = seeded.providers["binance"].price("BTCUSDT")
+    with session_scope() as s:
+        get_portfolio(s).ai_enabled = True
+    b.execute(Order("BTCUSDT", "buy", "auto:x", "auto", amount_eur=100, stop_loss=p * 0.995, strategy="trend", reason="essai"))
+    with session_scope() as s:
+        save(s, "mandate", Mandate(take_gain=0.05))
+        s.scalar(select(Position)).cost_eur = 80  # +25 %
+        from datetime import timedelta
+        for x in s.scalars(select(Trade)):
+            x.executed_at -= timedelta(hours=2)
+    assert run_exits(b, []) == ["BTCUSDT"]
+    with session_scope() as s:
+        assert s.scalar(select(Position)) is None and "encaissé" in s.scalars(select(Trade).order_by(Trade.id.desc())).first().reason
+
+
+def test_modele_de_langage(seeded, monkeypatch):
+    from app.brain import llm
+    monkeypatch.setattr(llm, "enabled", lambda: True)
+    plan = [{"type": "take_gain", "pct": None}, {"type": "goal", "target_value_eur": 10000}, {"type": "prefer", "theme": "luxe"}, {"type": "avoid", "assets": ["le bitcoin", "zzz"]},
+            {"type": "markets", "market": "forex", "how": "no"}, {"type": "buy", "asset": "apple", "eur": 50}, {"type": "ask", "topic": "learned"}, {"type": "risk", "level": "Prudent"}]
+    monkeypatch.setattr(llm, "translate", lambda text, ctx: plan)
+    t, m, a, r = ask(seeded, "n'importe quelle phrase")
+    assert m.take_gain == 0.1 and m.goal_eur == pytest.approx(9000) and m.prefer == ["MC.PA"] and m.avoid == ["BTCUSDT"] and "forex" not in a.markets and a.min_score == 60
+    assert [(c["symbol"], c["amount_eur"]) for c in t.cards] == [("AAPL", 50)] and t.undo
+    with session_scope() as s:
+        assert s.scalar(select(func.count()).select_from(Trade)) == 0  # le modèle ne passe aucun ordre
+    # Réponse hors vocabulaire ou panne : les règles prennent le relais.
+    monkeypatch.setattr(llm, "translate", lambda text, ctx: (_ for _ in ()).throw(TimeoutError("lent")))
+    assert ask(seeded, "évite Tesla")[1].avoid == ["BTCUSDT", "TSLA"]
+    monkeypatch.setattr(llm, "translate", lambda text, ctx: [{"type": "unsupported"}])
+    assert "pas compris" in ask(seeded, "la couleur du ciel")[0].said[0]
+
+
+def test_traduction_verifiee(monkeypatch):
+    import httpx
+
+    from app.brain import llm
+    from app.config import get_settings
+    monkeypatch.setattr(get_settings(), "llm_api_key", "k")
+    seen = {}
+
+    def reply(content):
+        def h(req):
+            seen["auth"], seen["body"] = req.headers["authorization"], req.content
+            return httpx.Response(200, json={"choices": [{"message": {"content": content}}]}, request=req)
+        return h
+    for content, ok in (('{"actions":[{"type":"ai","on":false}]}', True), ('{"actions":[{"type":"send_money"}]}', False), ("pas du json", False), ('{"actions":[]}', False)):
+        monkeypatch.setattr(httpx, "post", lambda url, h=reply(content), **k: h(httpx.Request("POST", url, headers=k["headers"], json=k["json"])))
+        if ok:
+            assert llm.translate("stop", "") == [{"type": "ai", "on": False}] and seen["auth"] == "Bearer k" and b"stop" in seen["body"]
+        else:
+            with pytest.raises(Exception):
+                llm.translate("x", "")

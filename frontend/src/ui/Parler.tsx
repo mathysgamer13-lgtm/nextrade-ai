@@ -11,10 +11,10 @@ import { Button, Failure, Skeleton, cx, useToast } from "./kit";
 
 interface Card { side: "buy" | "sell"; symbol: string; name: string; amount_eur?: number; fraction?: number; done?: boolean; failed?: boolean; result?: string }
 interface Message { id: number; at: string; role: "moi" | "ia"; text: string; cards: Card[]; can_undo: boolean; undone: boolean }
-export interface Mandate { goal: { eur: number; done: number; by: string } | null; prefer: { symbol: string; name: string }[]; avoid: { symbol: string; name: string }[]; max_order_eur: number | null; reserve_eur: number | null; markets: string[] }
+export interface Mandate { goal: { eur: number; done: number; by: string } | null; prefer: { symbol: string; name: string }[]; avoid: { symbol: string; name: string }[]; max_order_eur: number | null; take_gain: number | null; reserve_eur: number | null; markets: string[] }
 interface Chat { messages: Message[]; mandate: Mandate }
 
-const IDEES = ["Fais 50 € de bénéfice ce mois-ci", "Investis dans la tech", "Évite les cryptos", "Achète 50 € d'Apple", "Pas plus de 100 € par achat", "Sois plus prudent", "Pourquoi n'achètes-tu rien ?", "Qu'as-tu appris ?", "Combien as-tu gagné ?"];
+const IDEES = ["Fais 50 € de bénéfice ce mois-ci", "Investis dans la tech", "Évite les cryptos", "Achète 50 € d'Apple", "Encaisse tes bénéfices à 10 %", "Pas plus de 100 € par achat", "Sois plus prudent", "Pourquoi n'achètes-tu rien ?", "Qu'as-tu appris ?", "Combien as-tu gagné ?"];
 export const useChat = (enabled = true) => useQuery({ queryKey: ["chat"], queryFn: () => api<Chat>("/chat"), enabled, staleTime: 30_000 });
 export const openChat = () => window.dispatchEvent(new Event("nt:parler"));
 
@@ -96,6 +96,7 @@ function Consignes({ m, drop }: { m: Mandate; drop: (t: string) => void }) {
   m.prefer.forEach((a) => items.push([`Priorité : ${a.name}`, `Oublie ${a.symbol}`]));
   m.avoid.forEach((a) => items.push([`Éviter : ${a.name}`, `Oublie ${a.symbol}`]));
   if (m.max_order_eur) items.push([`${eur(m.max_order_eur)} max par achat`, "Oublie le montant maximum"]);
+  if (m.take_gain) items.push([`Encaisser à +${Math.round(m.take_gain * 100)} %`, "Oublie l'encaissement des bénéfices"]);
   if (m.reserve_eur) items.push([`${eur(m.reserve_eur)} de côté`, "Oublie la réserve"]);
   Object.keys(MARCHES).filter((k) => !m.markets.includes(k)).forEach((k) => items.push([`Pas de ${MARCHES[k]}`, `Tu peux investir dans les ${MARCHES[k]}`]));
   const g = m.goal;

@@ -81,6 +81,7 @@ class Mandate(Strict):
     avoid: list[str] = Field([], max_length=60)
     max_order_eur: float | None = Field(None, ge=1, le=1e6)
     reserve_eur: float = Field(0, ge=0, le=1e7)
+    take_gain: float | None = Field(None, ge=0.01, le=5)  # l'IA encaisse une position dès ce gain, en fraction
 
 
 SECTIONS: dict[str, type[BaseModel]] = {

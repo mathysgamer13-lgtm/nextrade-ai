@@ -49,11 +49,22 @@ class Skips:
 
 
 def run_exits(broker: Broker, results: list[Result]) -> list[str]:
-    """Vend les positions de l'IA dont la stratégie d'origine n'est plus à l'achat."""
+    """Vend les positions de l'IA dont la stratégie d'origine n'est plus à l'achat, ou qui ont atteint le gain demandé."""
     by_symbol = {r.symbol: r for r in results}
     with session_scope() as s:
         held = [(p.symbol, p.strategy) for p in s.scalars(select(Position).where(Position.managed_by == "auto"))]
+        take = load(s, "mandate").take_gain
+        rich = [(i["position"].symbol, i["position"].id, i["pnl_pct"]) for i in valuate(s).items if i["position"].managed_by == "auto"] if take else []
     out = []
+    for sym, pid, gain in rich:
+        if gain < take or not _allowed():
+            continue
+        try:
+            broker.execute(Order(sym, "sell", f"auto:gain:{sym}:{pid}", "auto", reason=f"Bénéfice encaissé à {gain * 100:+.1f} %, comme demandé"))
+            out.append(sym)
+        except (OrderError, DataError) as e:
+            log.info("Vente %s : %s", sym, e)
+    held = [h for h in held if h[0] not in out]
     for sym, strat in held:
         r = by_symbol.get(sym)
         if r is None or strat not in STRATEGIES or r.targets.get(strat, True):
