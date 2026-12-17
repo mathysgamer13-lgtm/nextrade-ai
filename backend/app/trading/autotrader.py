@@ -47,6 +47,27 @@ def run_exits(broker: Broker, results: list[Result]) -> list[str]:
     return out
 
 
+def remembered(known: set[str]) -> list[Result]:
+    """Signaux encore valables trouvés lors des cycles précédents : IA alors suspendue, bourse fermée, plafond d'achats atteint."""
+    from datetime import timedelta
+
+    from ..brain.market import latest_analyses
+    now = utcnow()
+    out = []
+    with session_scope() as s:
+        if not engine_state(s).ai_enabled:
+            return []
+        light = latest_analyses(s, max_days=3, light=True)
+        # Crypto : jusqu'à la clôture de la bougie suivante. Ailleurs : une journée de cotation, week-end compris.
+        valid = [a.symbol for a in light.values() if a.symbol not in known and a.verdict in ("buy", "watch") and a.score >= 40
+                 and (now - a.bar_ts < timedelta(hours=8) if a.market == "crypto" else now - a.created_at < timedelta(hours=24 if now.weekday() else 72))]
+        if valid:
+            full = latest_analyses(s, valid, 3)
+            tradable = set(s.scalars(select(Asset.symbol).where(Asset.symbol.in_(valid), Asset.tradable, Asset.active)))
+            out = [Result.from_row(a) for a in full.values() if a.symbol in tradable]
+    return out
+
+
 def run_entries(broker: Broker, results: list[Result]) -> list[str]:
     with session_scope() as s:
         auto, risk, fees = load(s, "auto"), load(s, "risk"), load(s, "fees")
@@ -55,7 +76,7 @@ def run_entries(broker: Broker, results: list[Result]) -> list[str]:
             return []
         held = set(s.scalars(select(Position.symbol)))
         params = {g: {k: {**STRATEGIES[k].defaults, **v.params} for k, v in active_versions(s, g).items()} for g in ("crypto", "classic")}
-    picks = sorted((r for r in results if r.verdict == "buy" and r.score >= auto.min_score and r.market in auto.markets and r.symbol not in held),
+    picks = sorted((r for r in results if r.buyable(auto.min_score) and r.market in auto.markets and r.symbol not in held),
                    key=lambda r: r.score, reverse=True)
     out: list[str] = []
     for r in picks[: auto.max_new_per_cycle * 3]:
@@ -75,6 +96,8 @@ def run_entries(broker: Broker, results: list[Result]) -> list[str]:
             continue
         if q.market_open is False:
             continue  # le signal sera réexaminé à l'ouverture
+        if q.price > r.price + 1.5 * r.atr:
+            continue  # le mouvement est déjà fait : acheter maintenant reviendrait à courir après le prix
         p = params[group_of(r.market)][r.best]
         stop = q.price - p["stop_atr"] * r.atr
         take = q.price + p["take_atr"] * r.atr if p["take_atr"] else None

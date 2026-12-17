@@ -22,7 +22,7 @@ from ..db import session_scope, utcnow
 from ..models import (Analysis, Asset, AuditLog, Backtest, CandleCache, Decision, EngineRun, EquitySnapshot, Favorite, MemoryEvent, Notification, Position,
                       Prediction, ScheduledJob)
 from ..notify import notify
-from ..trading.autotrader import run_entries, run_exits
+from ..trading.autotrader import remembered, run_entries, run_exits
 from ..trading.broker import Broker, engine_state
 from ..trading.risk import pct
 from ..trading.valuation import get_portfolio, valuate
@@ -229,7 +229,7 @@ def _scan_and_trade(md: MarketData, owner: str, deadline: float) -> dict:
 
     broker = Broker(md)
     sold = run_exits(broker, results)
-    bought = run_entries(broker, results)
+    bought = run_entries(broker, results + remembered({r.symbol for r in results}))
     return {"analysed": len(results), "new": new, "tried": tried, "skipped": skipped, "failures": fails[:12], "bought": bought, "sold": sold}
 
 

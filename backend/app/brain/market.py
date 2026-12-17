@@ -59,6 +59,20 @@ class Result:
     components: list = field(default_factory=list)
     ml: dict = field(default_factory=dict)
 
+    @classmethod
+    def from_row(cls, a: Analysis) -> "Result":
+        """Reconstitue un résultat à partir de la mémoire, pour agir sur un signal trouvé lors d'un cycle précédent."""
+        best = next((x for x in a.signals if x["strategy"] == a.best_strategy), {})
+        return cls(a.symbol, a.market, a.interval, a.bar_ts, a.price, float(a.indicators.get("atr") or 0), a.regime, a.score, a.verdict, a.best_strategy,
+                   bool(best.get("enough")), a.indicators, a.signals, a.components, a.ml)
+
+    def buyable(self, min_score: float) -> bool:
+        """Un achat est permis : signal récent d'une stratégie non perdante, score suffisant, modèle non défavorable."""
+        best = next((x for x in self.signals if x["strategy"] == self.best), None)
+        ml_ok = self.ml.get("status") != "active" or self.ml["prob"] >= self.ml["base_rate"]
+        # « watch » signifie déjà : stratégie non perdante et volatilité normale.
+        return bool(best and best["fresh"] and self.verdict in ("buy", "watch") and self.score >= min_score and ml_ok and self.atr > 0)
+
     @property
     def targets(self) -> dict[str, bool]:
         return {x["strategy"]: x["invested"] for x in self.signals}
@@ -80,6 +94,8 @@ def analyse(symbol: str, market: str, tradable: bool, df: pd.DataFrame, ctx: Con
     reg, price, atr = str(last["regime"]), float(last["close"]), float(last["atr"])
     if not math.isfinite(atr) or atr <= 0:
         raise DataError("Volatilité nulle ou incalculable : cours figés")
+    if market == "crypto" and atr / price < 0.0015:
+        raise DataError("Cours figés : jeton indexé sur une monnaie")
 
     signals = []
     for key, params in ctx.params.items():

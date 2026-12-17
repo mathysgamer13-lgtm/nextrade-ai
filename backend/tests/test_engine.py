@@ -259,3 +259,34 @@ def test_coupure_reseau_totale_avec_les_vrais_fournisseurs(seeded, monkeypatch):
     with session_scope() as s:
         assert s.scalar(select(func.max(Asset.failures))) == 0
         assert not s.get(ProviderStatus, "binance").ok
+
+
+def _signal(symbol="BTCUSDT", market="crypto", score=66.0, price=None, fresh=True, verdict="buy", age_h=5, **kw):
+    sig = [{"strategy": "breakout", "name": "Cassure", "invested": True, "fresh": fresh, "age": 1, "quality": 0.5, "trades": 0, "expectancy": None, "enough": False, "version": 1}]
+    return Analysis(symbol=symbol, market=market, interval="4h", bar_ts=utcnow() - timedelta(hours=age_h), price=price, regime="bull", score=score, verdict=verdict,
+                    best_strategy="breakout", indicators={"atr": price * 0.03}, signals=sig, components=[], ml={"status": "none"}, **kw)
+
+
+@pytest.mark.parametrize("change,bought", [({}, 1), ({"fresh": False}, 0), ({"age_h": 9}, 0), ({"score": 55}, 0), ({"verdict": "avoid"}, 0), ({"price": 0.9}, 0)])
+def test_signal_trouve_avant_l_activation(seeded, change, bought):
+    """Un signal relevé pendant que l'IA était suspendue est exécuté dès son activation, tant qu'il reste valable."""
+    from app.trading.autotrader import remembered, run_entries
+    price = seeded.providers["binance"].price("BTCUSDT")
+    with session_scope() as s:
+        s.add(_signal(**{**change, "price": price * change.get("price", 1)}))
+    b = Broker(seeded)
+    assert remembered(set()) == []  # IA suspendue
+    with session_scope() as s:
+        engine_state(s).ai_enabled = True
+    assert len(run_entries(b, remembered(set()))) == bought
+    assert run_entries(b, remembered(set())) == []  # jamais deux fois
+
+
+def test_jeton_stable_ecarte(seeded):
+    from app.brain.market import analyse, load_context
+    df = seeded.providers["binance"].frame("BTCUSDT", "4h") * 0 + 1
+    df["high"], df["low"] = 1.0002, 0.9998
+    with session_scope() as s:
+        ctx = load_context(s, "crypto", 60)
+    with pytest.raises(DataError, match="figés"):
+        analyse("UUSDT", "crypto", True, df, ctx)
