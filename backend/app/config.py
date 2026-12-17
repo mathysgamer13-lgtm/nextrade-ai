@@ -12,6 +12,8 @@ class Settings(BaseSettings):
 
     environment: str = "development"  # development | test | production (serveur web) | worker (GitHub Actions)
     database_url: str = "sqlite:///./nextrade.db"
+    # Facultatif : mot de passe fourni à part, sans devoir l'encoder dans l'adresse.
+    database_password: str = ""
 
     # Sert à signer les modèles d'IA stockés en base. 32 caractères minimum en production.
     secret_key: str = "dev-only-secret-change-me"
@@ -55,6 +57,13 @@ class Settings(BaseSettings):
             if v.startswith(prefix):
                 return "postgresql+psycopg://" + v[len(prefix):]
         return v
+
+    @model_validator(mode="after")
+    def _inject_password(self) -> "Settings":
+        if self.database_password and not self.database_url.startswith("sqlite"):
+            from sqlalchemy.engine import make_url
+            self.database_url = make_url(self.database_url).set(password=self.database_password.strip()).render_as_string(hide_password=False)
+        return self
 
     @model_validator(mode="after")
     def _production_secrets(self) -> "Settings":

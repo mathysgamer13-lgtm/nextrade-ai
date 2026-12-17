@@ -31,17 +31,17 @@ N'utilisez pas le glisser-déposer du site : il oublie le dossier caché `.githu
 
 ## 3. Créer la base Supabase
 
-1. Sur supabase.com, créez un projet. Région : **Frankfurt**. Mot de passe de base : lettres et chiffres uniquement, pour éviter d'avoir à l'encoder.
+1. Sur supabase.com, créez un projet. Région : **Frankfurt**. Générez un mot de passe et copiez-le.
 2. Cliquez sur **Connect**, puis choisissez **Session pooler** (port 5432). N'utilisez pas « Direct connection » : elle passe par IPv6, que Render ne prend pas en charge.
-3. Copiez l'adresse et remplacez `[YOUR-PASSWORD]`. C'est votre `DATABASE_URL`.
+3. Dans votre fichier de secrets, ajoutez l'adresse dans `DATABASE_URL` (laissez `[YOUR-PASSWORD]` tel quel) et le mot de passe dans `DATABASE_PASSWORD`. Aucun caractère n'a besoin d'être encodé.
 
 Vous n'avez aucune table à créer : le premier démarrage s'en charge et les protège.
 
 ## 4. Démarrer l'application sur Render
 
 1. Sur render.com, inscrivez-vous avec GitHub.
-2. **New > Blueprint**, choisissez votre dépôt. Render lit `render.yaml`.
-3. Remplissez les valeurs demandées avec vos secrets et `DATABASE_URL`.
+2. **New > Web Service**, choisissez votre dépôt. Langage **Docker**, région **Frankfurt**, offre **Free**, Health Check Path `/api/live`.
+3. Dans **Environment Variables**, cliquez sur **Add from .env** et collez tout votre fichier de secrets, avec la ligne `ENVIRONMENT=production`. (`render.yaml` permet aussi un déploiement par **Blueprint**, valeur par valeur.)
 4. Lancez. La première construction prend plusieurs minutes.
 5. Notez l'adresse obtenue, par exemple `https://nextrade-ai-xxxx.onrender.com`, et ouvrez-la.
 6. Créez votre accès avec `SETUP_TOKEN`. Faites-le tout de suite : ensuite, plus personne ne peut créer de compte.
@@ -63,7 +63,7 @@ Autre solution, sans code : sur cron-job.org, créez une tâche toutes les 5 min
 
 Dans votre dépôt GitHub, **Settings > Secrets and variables > Actions** :
 
-- onglet **Secrets** : `DATABASE_URL`, `SECRET_KEY`, `ENGINE_TOKEN`, `BACKUP_KEY`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, avec **exactement** les mêmes valeurs que sur Render ;
+- onglet **Secrets** : un seul secret, `NEXTRADE_ENV`, contenant tout votre fichier de secrets, identique à celui de Render ;
 - onglet **Variables** : `APP_URL`, votre adresse Render.
 
 Puis, dans **Actions**, lancez à la main avec **Run workflow**, dans cet ordre :
@@ -105,7 +105,7 @@ Passez ensuite à [IPHONE.md](IPHONE.md).
 
 ## Restaurer une sauvegarde
 
-Téléchargez le fichier depuis **Actions > Sauvegarde**, décompressez-le, puis sur votre ordinateur, avec `DATABASE_URL`, `SECRET_KEY` et `BACKUP_KEY` dans `backend/.env` :
+Téléchargez le fichier depuis **Actions > Sauvegarde**, décompressez-le, puis sur votre ordinateur, avec votre fichier de secrets copié dans `backend/.env` :
 
 ```bash
 alembic upgrade head

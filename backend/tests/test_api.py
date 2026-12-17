@@ -234,3 +234,11 @@ def test_traversee_de_repertoire(client):
     for p in ("/../backend/app/config.py", "/..%2f..%2fbackend/.env", "/assets/../../backend/requirements.txt"):
         r = client.get(p)
         assert "pydantic" not in r.text and "fastapi" not in r.text
+
+
+def test_mot_de_passe_de_base_a_part():
+    from sqlalchemy.engine import make_url
+    for url in ("postgresql://u.ref@hote:5432/postgres", "postgresql://u.ref:[YOUR-PASSWORD]@hote:5432/postgres"):
+        c = Settings(database_url=url, database_password="p@ss:/#%é ")
+        u = make_url(c.database_url)
+        assert (u.drivername, u.username, u.password, u.host, u.port) == ("postgresql+psycopg", "u.ref", "p@ss:/#%é", "hote", 5432)

@@ -10,6 +10,7 @@ services:
     envVars:
       - { key: ENVIRONMENT, value: production }
       - { key: DATABASE_URL, sync: false }
+      - { key: DATABASE_PASSWORD, sync: false }
       - { key: SECRET_KEY, sync: false }
       - { key: SETUP_TOKEN, sync: false }
       - { key: ENGINE_TOKEN, sync: false }
