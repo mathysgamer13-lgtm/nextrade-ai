@@ -98,8 +98,11 @@ def _session_user(request: Request, s: Session = Depends(get_db)) -> User:
     return user
 
 
-async def current_user(user: User = Depends(_session_user)) -> User:
-    """Désigne le compte pour toute la suite de la requête. Fonction asynchrone : le contexte ainsi fixé est transmis à la route."""
+async def current_user(request: Request, user: User = Depends(_session_user)) -> User:
+    """Désigne le compte pour toute la suite de la requête. Fonction asynchrone : le contexte ainsi fixé est transmis à la route.
+    Sans abonnement actif, le compte passe en lecture seule."""
+    from .abonnement import gate
+    gate(request, user)
     set_uid(user.id)
     return user
 

@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
+from ..abonnement import require
 from ..brain.memory import remember
 from ..data.service import get_market_data
 from ..db import get_db, utcnow
@@ -165,6 +166,8 @@ class Reset(BaseModel):
 @router.post("/portfolio/reset")
 def reset(body: Reset, u: User = Depends(current_user), s: Session = Depends(get_db)):
     """Ferme le portefeuille virtuel et repart du capital choisi. Les transactions restent dans l'historique."""
+    if body.initial_cash != 1000:
+        require(s, u, "capital")
     pf = get_portfolio(s)
     s.execute(delete(Position))
     s.execute(delete(EquitySnapshot))

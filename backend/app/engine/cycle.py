@@ -10,6 +10,7 @@ from typing import Callable
 import pandas as pd
 from sqlalchemy import and_, delete, func, or_, select
 
+from ..abonnement import active
 from ..app_settings import load
 from ..brain.market import Context, Result, asset_result, latest_analyses, load_context, store
 from ..brain.memory import remember
@@ -21,7 +22,7 @@ from ..data.yahoo import UNCLEAR
 from ..data.universe import discover, seed
 from ..db import session_scope, utcnow
 from ..models import (Analysis, Asset, AuditLog, Backtest, CandleCache, ChatMessage, Decision, EngineRun, EquitySnapshot, Favorite, MemoryEvent, Notification, Portfolio, Position,
-                      Prediction, ScheduledJob)
+                      Prediction, ScheduledJob, User)
 from ..notify import notify
 from ..trading.autotrader import remembered, run_entries, run_exits
 from ..events import emit
@@ -296,7 +297,8 @@ def _scan_and_trade(md: MarketData, owner: str, deadline: float) -> dict:
 
     broker = Broker(md)
     with session_scope() as s:
-        trading = list(s.scalars(select(Portfolio.id).where(Portfolio.ai_enabled).order_by(Portfolio.id)))
+        # Sans abonnement actif, l'IA cesse d'acheter et de vendre pour ce compte.
+        trading = [uid for uid, u in s.execute(select(Portfolio.id, User).outerjoin(User, User.id == Portfolio.id).where(Portfolio.ai_enabled).order_by(Portfolio.id)).all() if u is None or active(u)]
     signals = results + remembered({r.symbol for r in results}) if trading else []
     res, errors = for_each(trading, lambda uid: (run_exits(broker, results), run_entries(broker, signals)))
     sold, bought = res.get(OWNER_ID, ([], []))

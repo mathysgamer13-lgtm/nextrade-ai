@@ -12,6 +12,7 @@ Laboratoire de trading algorithmique avec portefeuille **virtuel** : un moteur c
 | L'installer sur votre iPhone | [docs/IPHONE.md](docs/IPHONE.md) |
 | Parler à l'IA et lui donner des consignes | [docs/PARLER.md](docs/PARLER.md) |
 | Relier un vrai courtier, et connaître les garde-fous | [docs/COURTIER.md](docs/COURTIER.md) |
+| Vendre des abonnements, offrir des mois | [docs/ABONNEMENTS.md](docs/ABONNEMENTS.md) |
 | Savoir ce que le gratuit ne permet pas | [docs/LIMITES.md](docs/LIMITES.md) |
 | Comprendre ou modifier le code | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
 

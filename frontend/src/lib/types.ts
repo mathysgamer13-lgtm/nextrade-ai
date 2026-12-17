@@ -35,7 +35,8 @@ export interface Engine {
   data_suspended: boolean; data_reason: string;
 }
 export interface Preferences { start_page: string; chart_type: "candles" | "line"; chart_interval: "15m" | "1h" | "4h" | "1d"; show_averages: boolean; hide_amounts: boolean; motion: boolean }
-export interface AuthState { needs_setup: boolean; authenticated: boolean; email: string | null; name: string | null; role: "owner" | "member" | null; google_enabled: boolean; google_linked: boolean; has_password: boolean; preferences: Preferences | null }
+export interface PlanStatus { active: boolean; owner: boolean; plan: string; name: string; until: string | null; source: string; messages: number; backtest: boolean; capital: boolean; trial_used: boolean; stripe: boolean; payments: boolean }
+export interface AuthState { plan: PlanStatus | null; needs_setup: boolean; authenticated: boolean; email: string | null; name: string | null; role: "owner" | "member" | null; google_enabled: boolean; google_linked: boolean; has_password: boolean; preferences: Preferences | null }
 export type ActivityKind = "analysis" | "buy" | "sell" | "rejected" | "skipped" | "lesson" | "learning" | "params" | "incident" | "error" | "cycle" | "cycle_end";
 export interface Act {
   id?: string; k?: number; kind: ActivityKind; at: string; title: string; detail: string; symbol: string;

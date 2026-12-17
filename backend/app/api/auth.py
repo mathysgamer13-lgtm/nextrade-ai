@@ -5,6 +5,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
+from ..abonnement import status
 from ..config import get_settings
 from ..db import get_db, utcnow
 from ..models import User, UserSession
@@ -63,7 +64,7 @@ def state(request: Request, s: Session = Depends(get_db)):
     return {"needs_setup": not s.scalar(select(func.count()).select_from(User)), "authenticated": u is not None, "email": u.email if u else None,
             "name": u.name if u else None, "role": u.role if u else None, "google_linked": bool(u and u.google_sub), "has_password": bool(u and u.password_hash),
             "google_enabled": get_settings().google_enabled,
-            "preferences": Preferences(**(u.preferences or {})).model_dump() if u else None}
+            "preferences": Preferences(**(u.preferences or {})).model_dump() if u else None, "plan": status(s, u) if u else None}
 
 
 @router.post("/setup")

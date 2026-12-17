@@ -174,7 +174,7 @@ def test_deux_personnes_aucune_fuite(auth, google, seeded):
     assert auth.put("/api/positions/BTCUSDT/protection", json={"stop_loss": 1}).status_code == 422
     theirs = auth.post("/api/orders", json=order).json()  # même identifiant de commande : deux ordres distincts
     assert theirs["id"] != mine["id"] and auth.get("/api/trades").json()["total"] == 1
-    assert auth.post("/api/portfolio/reset", json={"confirm": "REMETTRE A ZERO", "initial_cash": 500}).status_code == 200
+    assert auth.post("/api/portfolio/reset", json={"confirm": "REMETTRE A ZERO"}).status_code == 200
     for m, p in (("GET", "/api/members"), ("POST", "/api/members/invitations"), ("PUT", "/api/members/access"), ("DELETE", "/api/members/1"), ("POST", "/api/strategies/versions/1/activate")):
         assert auth.request(m, p, json={"email": "x@y.fr"} if "invit" in p else {}).status_code == 403, p
 

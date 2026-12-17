@@ -1,11 +1,11 @@
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Activity, ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Bell, BookOpen, Bot, BrainCircuit, CandlestickChart, FlaskConical, Globe, GraduationCap, History, House, Landmark, Menu, MessageCircle, Search, ServerCog, Settings, ShieldCheck, Shapes, UsersRound, Wallet } from "lucide-react";
+import { Activity, ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Bell, BookOpen, Bot, BrainCircuit, CandlestickChart, FlaskConical, Globe, GraduationCap, History, Crown, House, Landmark, LayoutDashboard, Menu, MessageCircle, Search, ServerCog, Settings, ShieldCheck, Shapes, UsersRound, Wallet } from "lucide-react";
 import { Component, Suspense, createContext, lazy, useContext, useEffect, useLayoutEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
 import { BrowserRouter, Link, NavLink, Route, Routes, useLocation, useNavigate } from "react-router";
 import { ApiError, api } from "./lib/api";
 import { ago, eur, pct, setHidden } from "./lib/format";
 import { startLive, stopLive, useOnAct } from "./lib/live";
-import type { Act, AuthState, Engine, Preferences } from "./lib/types";
+import type { Act, AuthState, Engine, PlanStatus, Preferences } from "./lib/types";
 import { Button, Notice, Skeleton, Titre, Toasts, cx, tone } from "./ui/kit";
 import { Parleur } from "./ui/Parler";
 import { Perle } from "./ui/Perle";
@@ -16,7 +16,7 @@ const Dashboard = page(() => import("./pages/Dashboard")), Markets = page(() => 
   Charts = page(() => import("./pages/Charts")), PortfolioPage = page(() => import("./pages/Portfolio")), OrderPage = page(() => import("./pages/Order")), Auto = page(() => import("./pages/Auto")),
   Brain = page(() => import("./pages/Brain")), Journal = page(() => import("./pages/Journal")), Strategies = page(() => import("./pages/Strategies")), BacktestPage = page(() => import("./pages/Backtest")),
   Risk = page(() => import("./pages/Risk")), HistoryPage = page(() => import("./pages/History")), SettingsPage = page(() => import("./pages/Settings")), Server = page(() => import("./pages/Server")),
-  Direct = page(() => import("./pages/Direct")), Lecons = page(() => import("./pages/Lecons")), Comptes = page(() => import("./pages/Comptes")), Parler = page(() => import("./pages/Parler")), Courtier = page(() => import("./pages/Courtier")),
+  Direct = page(() => import("./pages/Direct")), Lecons = page(() => import("./pages/Lecons")), Comptes = page(() => import("./pages/Comptes")), Parler = page(() => import("./pages/Parler")), Abonnement = page(() => import("./pages/Abonnement")), Admin = page(() => import("./pages/Admin")), Courtier = page(() => import("./pages/Courtier")),
   Notifications = page(() => import("./pages/Notifications")), Auth = lazy(() => import("./pages/Auth"));
 
 export const SCREENS: [string, string, ComponentType<{ size?: number }>, string][] = [
@@ -25,10 +25,10 @@ export const SCREENS: [string, string, ComponentType<{ size?: number }>, string]
   ["/parler", "Parler à l'IA", MessageCircle, "Lui dire ce que vous voulez, lui demander ses raisons"], ["/direct", "En direct", Activity, "Tout ce que fait l'IA, au moment où elle le fait"], ["/lecons", "Ce que l'IA apprend", GraduationCap, "Leçons de ses gains et de ses pertes"], ["/auto", "Auto Trader", Bot, "Activer, régler ou suspendre l'IA"], ["/brain", "NEXTRADE BRAIN", BrainCircuit, "Prédictions, modèles et régimes"], ["/journal", "Journal d'apprentissage", BookOpen, "Séances, réglages, incidents et décisions"],
   ["/strategies", "Stratégies", Shapes, "Résultats et versions des cinq stratégies"], ["/backtest", "Backtesting", FlaskConical, "Tester une stratégie sur le passé"], ["/risques", "Gestion des risques", ShieldCheck, "Limites, corrélations, coupe-circuit"],
   ["/historique", "Historique", History, "Toutes les transactions"], ["/parametres", "Paramètres", Settings, "Compte, frais, notifications"], ["/serveur", "Statut du serveur", ServerCog, "Moteur, fournisseurs, sauvegardes"],
-  ["/courtier", "Courtier et argent réel", Landmark, "Compte démo, puis vrai argent, sous conditions"], ["/comptes", "Comptes", UsersRound, "Inviter d'autres personnes"],
+  ["/courtier", "Courtier et argent réel", Landmark, "Compte démo, puis vrai argent, sous conditions"], ["/abonnement", "Abonnement", Crown, "Votre formule, et les autres"], ["/admin", "Administration", LayoutDashboard, "Abonnés, mois offerts, formules et prix"], ["/comptes", "Comptes", UsersRound, "Inviter d'autres personnes"],
 ];
 /** Écrans réservés au propriétaire. */
-const OWNER = ["/comptes", "/courtier"];
+const OWNER = ["/comptes", "/courtier", "/admin"];
 const TABS = ["/", "/marches", "/direct", "/portefeuille"];
 
 const DEFAULTS: Preferences = { start_page: "/", chart_type: "candles", chart_interval: "1d", show_averages: true, hide_amounts: false, motion: true };
@@ -155,7 +155,16 @@ function UpdateBar() {
   return w && <div className="mx-auto max-w-6xl px-4 pt-3 lg:px-8"><Notice action={<button type="button" className="text-perle" onClick={() => w.postMessage("update")}>Mettre à jour</button>}>Une nouvelle version est prête.</Notice></div>;
 }
 
-function Shell({ prefs }: { prefs: Preferences }) {
+/** Essai ou lecture seule : une ligne discrète, toujours au même endroit. */
+function PlanBar({ plan }: { plan: PlanStatus | null }) {
+  const { pathname } = useLocation();
+  if (!plan || plan.owner || pathname === "/abonnement") return null;
+  const left = plan.until ? Math.ceil((+new Date(plan.until) - Date.now()) / 86_400_000) : 0;
+  if (plan.active && !(plan.source === "essai" || (plan.source === "cadeau" && left <= 5))) return null;
+  return <Link to="/abonnement" className={cx("relative z-10 flex min-h-10 items-center justify-center gap-2 px-4 text-center text-[14px] font-medium", plan.active ? "nacre text-nuit" : "bg-ambre text-nuit")}>
+    {plan.active ? `${plan.source === "essai" ? "Essai gratuit" : "Mois offerts"} : encore ${left} jour${left > 1 ? "s" : ""}. Voir les formules` : "Lecture seule : l'IA ne travaille plus pour vous. Choisir une formule"}</Link>;
+}
+function Shell({ prefs, plan }: { prefs: Preferences; plan: PlanStatus | null }) {
   const nav = useNavigate(), loc = useLocation();
   useEffect(() => {
     startLive();
@@ -175,10 +184,10 @@ function Shell({ prefs }: { prefs: Preferences }) {
     <div className="lg:flex">
       <Nav />
       <div className="min-w-0 flex-1 relative pb-[calc(6.5rem+env(safe-area-inset-bottom))] lg:pb-0">
-        <div aria-hidden className="halo" /><EngineRail /><Announce /><UpdateBar />
+        <div aria-hidden className="halo" /><EngineRail /><PlanBar plan={plan} /><Announce /><UpdateBar />
         <main key={loc.pathname} className="iris relative"><Boundary><Suspense fallback={<div className="mx-auto max-w-6xl p-4 pt-8 lg:px-8"><Skeleton /></div>}><Routes>
           <Route path="/" element={<Dashboard />} /><Route path="/marches" element={<Markets />} /><Route path="/recherche" element={<SearchPage />} /><Route path="/actif/:symbol" element={<AssetPage />} />
-          <Route path="/graphiques" element={<Charts />} /><Route path="/portefeuille" element={<PortfolioPage />} /><Route path="/ordre" element={<OrderPage />} /><Route path="/auto" element={<Auto />} /><Route path="/direct" element={<Direct />} /><Route path="/lecons" element={<Lecons />} /><Route path="/comptes" element={<Comptes />} /><Route path="/parler" element={<Parler />} /><Route path="/courtier" element={<Courtier />} /><Route path="/courtier/:mode" element={<Courtier />} /><Route path="/brain" element={<Brain />} />
+          <Route path="/graphiques" element={<Charts />} /><Route path="/portefeuille" element={<PortfolioPage />} /><Route path="/ordre" element={<OrderPage />} /><Route path="/auto" element={<Auto />} /><Route path="/direct" element={<Direct />} /><Route path="/lecons" element={<Lecons />} /><Route path="/comptes" element={<Comptes />} /><Route path="/abonnement" element={<Abonnement />} /><Route path="/admin" element={<Admin />} /><Route path="/parler" element={<Parler />} /><Route path="/courtier" element={<Courtier />} /><Route path="/courtier/:mode" element={<Courtier />} /><Route path="/brain" element={<Brain />} />
           <Route path="/journal" element={<Journal />} /><Route path="/strategies" element={<Strategies />} /><Route path="/backtest" element={<BacktestPage />} /><Route path="/risques" element={<Risk />} /><Route path="/historique" element={<HistoryPage />} />
           <Route path="/parametres" element={<SettingsPage />} /><Route path="/serveur" element={<Server />} /><Route path="/notifications" element={<Notifications />} /><Route path="/menu" element={<MenuPage />} />
           <Route path="*" element={<div className="p-4"><h1 className="mb-3">Page introuvable</h1><Link to="/" className="text-perle">Revenir à l'accueil</Link></div>} />
@@ -204,6 +213,6 @@ function Gate() {
   const prefs = { ...DEFAULTS, ...q.data.preferences };
   setHidden(prefs.hide_amounts);
   setMotion(prefs.motion);
-  return <PrefsCtx.Provider value={prefs}><OwnerCtx.Provider value={q.data.role === "owner"}><Shell prefs={prefs} key={String(prefs.hide_amounts)} /></OwnerCtx.Provider></PrefsCtx.Provider>;
+  return <PrefsCtx.Provider value={prefs}><OwnerCtx.Provider value={q.data.role === "owner"}><Shell prefs={prefs} plan={q.data.plan} key={String(prefs.hide_amounts)} /></OwnerCtx.Provider></PrefsCtx.Provider>;
 }
 export const App = () => <QueryClientProvider client={client}><Toasts><BrowserRouter><Gate /></BrowserRouter></Toasts></QueryClientProvider>;

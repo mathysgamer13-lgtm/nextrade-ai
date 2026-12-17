@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session
 from ..app_settings import load
 from ..config import get_settings
 from ..db import get_db, utcnow
+from ..abonnement import welcome
 from ..models import Invitation, User
 from ..notify import notify
 from ..security import COOKIE, audit, client_ip, constant_equal, create_session, user_from_token
@@ -133,6 +134,7 @@ def _account(s: Session, cl: dict, linking: User | None) -> tuple[User, bool]:
     s.flush()
     if inv:
         inv.used_at = utcnow()
+    welcome(s, u)
     return u, True
 
 

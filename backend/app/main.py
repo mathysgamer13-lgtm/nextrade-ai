@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from starlette.middleware.gzip import GZipMiddleware
 
 from . import __version__
-from .api import activity, auth, brain, chat, courtier, google, markets, members, portfolio, system
+from .api import activity, auth, billing, brain, chat, courtier, google, markets, members, portfolio, system
 from .config import get_settings
 from .db import session_scope
 from .engine.loop import engine_loop, hub
@@ -66,7 +66,7 @@ async def guard(request: Request, call_next):
         if int(request.headers.get("content-length") or 0) > 100_000:
             return JSONResponse({"detail": "Requête trop volumineuse"}, 413)
         # Anti-CSRF : un autre site ne peut ni fixer cet en-tête ni masquer son origine.
-        if path != "/api/engine/tick" and (request.headers.get("x-requested-with") != "nextrade" or not same_origin(request.headers.get("origin"), request.headers.get("host"))):
+        if path not in ("/api/engine/tick", "/api/billing/webhook") and (request.headers.get("x-requested-with") != "nextrade" or not same_origin(request.headers.get("origin"), request.headers.get("host"))):
             return JSONResponse({"detail": "Origine de la requête refusée"}, 403)
     resp = await call_next(request)
     h = resp.headers
@@ -90,7 +90,7 @@ async def unexpected(request: Request, exc: Exception):
     return JSONResponse({"detail": "Erreur interne. Le détail est dans les journaux du serveur."}, 500)
 
 
-for r in (auth.router, google.router, members.router, activity.router, chat.router, courtier.router, markets.router, portfolio.router, brain.router, system.public, system.router):
+for r in (auth.router, google.router, members.router, activity.router, chat.router, courtier.router, billing.router, markets.router, portfolio.router, brain.router, system.public, system.router):
     app.include_router(r)
 
 

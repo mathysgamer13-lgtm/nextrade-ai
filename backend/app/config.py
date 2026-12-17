@@ -59,6 +59,10 @@ class Settings(BaseSettings):
     llm_base_url: str = "https://api.groq.com/openai/v1"
     llm_model: str = "openai/gpt-oss-120b"
 
+    # Paiements (facultatif). Sans ces deux valeurs, seuls l'essai et les mois offerts donnent accès.
+    stripe_secret_key: str = ""
+    stripe_webhook_secret: str = ""
+
     static_dir: str = "../frontend/dist"
 
     @field_validator("database_url")

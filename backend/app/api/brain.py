@@ -175,7 +175,10 @@ class LabIn(BaseModel):
 
 
 @router.post("/backtests")
-def backtest(body: LabIn):
+def backtest(body: LabIn, u: User = Depends(current_user)):
+    from ..abonnement import require
+    with session_scope() as s:
+        require(s, u, "backtest")
     from datetime import timezone
     with session_scope() as s:
         a = s.get(Asset, body.symbol)

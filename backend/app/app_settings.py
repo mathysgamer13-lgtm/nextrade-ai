@@ -68,7 +68,23 @@ class NotifySettings(Strict):
 class AccessSettings(Strict):
     """Réservé au propriétaire : qui peut créer un compte avec Google."""
     open: bool = False  # sinon, seules les adresses invitées
-    max_members: int = Field(20, ge=1, le=20)  # au-delà, l'hébergement gratuit ne suit plus
+    max_members: int = Field(20, ge=1, le=500)  # l'hébergement gratuit ne suit plus au-delà d'une vingtaine
+
+
+class Tier(Strict):
+    name: str = Field(min_length=1, max_length=30)
+    price_eur: float = Field(ge=0.5, le=999, allow_inf_nan=False)
+    messages: int = Field(ge=1, le=5000)  # messages à l'IA par jour
+    backtest: bool = False
+    capital: bool = False  # capital virtuel de départ au choix
+
+
+class Plans(Strict):
+    """Réservé au propriétaire : les formules d'abonnement."""
+    essentiel: Tier = Tier(name="Essentiel", price_eur=4.99, messages=20)
+    pro: Tier = Tier(name="Pro", price_eur=9.99, messages=100, backtest=True)
+    elite: Tier = Tier(name="Élite", price_eur=19.99, messages=400, backtest=True, capital=True)
+    trial_days: int = Field(3, ge=0, le=60)
 
 
 class Mandate(Strict):
@@ -91,6 +107,7 @@ SECTIONS: dict[str, type[BaseModel]] = {
     "notify": NotifySettings,
     "access": AccessSettings,
     "mandate": Mandate,
+    "plans": Plans,
 }
 
 

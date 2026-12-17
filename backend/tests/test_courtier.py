@@ -236,7 +236,7 @@ def test_argent_reel_verrouille(seeded, t212, auth):
 def test_reserve_au_proprietaire(seeded, t212, auth):
     from app.security import COOKIE, create_session
     with session_scope() as s:
-        s.add(User(id=2, email="lea@gmail.com", role="member"))
+        s.add(User(id=2, email="lea@gmail.com", role="member", plan="pro", plan_until=utcnow() + timedelta(days=3)))
         s.flush()
         auth.cookies.set(COOKIE, create_session(s, s.get(User, 2), "x"))
     for m, p in (("GET", ""), ("POST", "/demo/link"), ("POST", "/stop"), ("POST", "/orders/1/confirm"), ("POST", "/demo/orders")):

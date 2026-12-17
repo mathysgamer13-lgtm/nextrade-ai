@@ -34,6 +34,24 @@ class User(Base):
     role: Mapped[str] = mapped_column(String(10), default="member", server_default="owner")  # owner | member
     google_sub: Mapped[str | None] = mapped_column(String(64), nullable=True)
     last_login_at: TsN = ts_null()
+    # Abonnement. Le propriétaire n'en a pas besoin.
+    plan: Mapped[str] = mapped_column(String(12), default="", server_default="")  # essentiel | pro | elite
+    plan_until: TsN = ts_null()
+    plan_source: Mapped[str] = mapped_column(String(10), default="", server_default="")  # essai | stripe | cadeau
+    trial_used: Mapped[bool] = mapped_column(default=False, server_default=false())
+    stripe_customer: Mapped[str] = mapped_column(String(64), default="", server_default="")
+    stripe_sub: Mapped[str] = mapped_column(String(64), default="", server_default="")
+
+
+class PlanGift(Base):
+    """Mois offerts par le propriétaire à une adresse, appliqués dès qu'elle a un compte."""
+
+    __tablename__ = "plan_gifts"
+    email: Mapped[str] = mapped_column(String(254), primary_key=True)
+    plan: Mapped[str] = mapped_column(String(12))
+    months: Mapped[int] = mapped_column(default=1)
+    note: Mapped[str] = mapped_column(String(120), default="")
+    created_at: Ts = ts()
 
 
 class Invitation(Base):

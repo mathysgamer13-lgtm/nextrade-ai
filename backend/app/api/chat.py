@@ -7,6 +7,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
 
+from ..abonnement import check_messages
 from ..brain.dialogue import Dialogue, restore, summary
 from ..brain.memory import remember
 from ..data.service import get_market_data
@@ -37,6 +38,8 @@ class Say(BaseModel):
 
 @router.post("")
 def say(body: Say, u: User = Depends(current_user)):
+    with session_scope() as s:
+        check_messages(s, u)
     t = Dialogue(get_market_data()).answer(body.text)
     with session_scope() as s:
         mine = ChatMessage(role="moi", text=body.text.strip())
