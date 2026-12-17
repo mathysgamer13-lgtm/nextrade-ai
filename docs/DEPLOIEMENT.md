@@ -53,11 +53,10 @@ N'ajoutez pas d'autre service gratuit dans cet espace Render : le quota de 750 h
 Sans lui, Render endort l'application après 15 minutes sans visite.
 
 1. Sur dash.cloudflare.com : **Workers & Pages > Create > Worker**, nommez-le `nextrade-reveil`, puis **Deploy**.
-2. **Edit code** : remplacez tout par le contenu de `cloud/cloudflare-worker/worker.js`, puis **Deploy**.
-3. **Settings > Variables and Secrets** : ajoutez `APP_URL` (votre adresse Render) et `ENGINE_TOKEN` (type *Secret*).
-4. **Settings > Triggers > Cron Triggers** : ajoutez `*/5 * * * *`.
+2. **Edit code** : remplacez tout par le contenu de `cloud/cloudflare-worker/worker.js` (adaptez l'adresse au besoin), puis **Deploy**.
+3. **Settings > Trigger events > Cron triggers** : ajoutez un déclencheur toutes les 5 minutes, puis **Save**.
 
-Autre solution, sans code : sur cron-job.org, créez une tâche toutes les 5 minutes vers `https://VOTRE-ADRESSE/api/engine/tick`, méthode **POST**, avec l'en-tête `Authorization: Bearer VOTRE_ENGINE_TOKEN`.
+Autre solution, sans code : sur cron-job.org, créez une tâche toutes les 5 minutes vers `https://VOTRE-ADRESSE/api/live`.
 
 ## 6. Activer le secours, l'apprentissage et les sauvegardes
 
@@ -98,7 +97,6 @@ Passez ensuite à [IPHONE.md](IPHONE.md).
 | Render : « Secrets absents ou trop courts » | Une valeur manque ou fait moins de 24 caractères |
 | Render : connexion à la base impossible | Vous avez l'adresse directe. Prenez **Session pooler** |
 | Yahoo « En pause » | Yahoo limite l'adresse partagée de Render. Reprise automatique ; la crypto continue |
-| Cloudflare : « réponse 401 » | `ENGINE_TOKEN` diffère de celui de Render |
 | « Signature du modèle invalide » | `SECRET_KEY` diffère entre GitHub et Render |
 | Application suspendue en fin de mois | Quota Render de 750 heures épuisé ; le secours GitHub continue |
 | Projet Supabase en pause | Aucune activité pendant 7 jours. Cliquez sur **Restore** |
