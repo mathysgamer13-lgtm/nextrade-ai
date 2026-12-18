@@ -9,6 +9,7 @@ argon2-cffi==25.1.0
 cryptography==51.0.1
 pywebpush==2.5.0
 httpx==0.29.0
+defusedxml==0.7.1
 websockets==17.4
 pandas==3.1.2
 numpy==2.5.5
