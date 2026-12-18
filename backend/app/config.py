@@ -35,11 +35,11 @@ class Settings(BaseSettings):
 
     # Moteur
     engine_embedded: bool = True  # boucle interne au serveur web
-    engine_interval_seconds: int = 300
+    engine_interval_seconds: int = 120
     engine_lease_seconds: int = 240
     engine_stale_seconds: int = 1200  # au-delà, le moteur est considéré comme arrêté
     engine_runner: str = "web"
-    scan_budget: int = 24  # actifs analysés au maximum par cycle
+    scan_budget: int = 40  # actifs analysés au maximum par cycle (environ 0,7 s chacun sur le serveur gratuit)
     learning_embedded: bool = False  # l'apprentissage lourd se fait sur GitHub Actions
     enable_xgboost: bool = False
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 import logging
 import time
 import traceback
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Callable
 
 import pandas as pd
@@ -165,7 +165,7 @@ def _universe(md: MarketData) -> dict:
         out["seeded"] = seed(md)
     if due("universe", timedelta(hours=1)):
         # Quelques listes par heure : l'univers complet est parcouru en une dizaine d'heures sans brusquer Yahoo.
-        r = discover(md, yahoo_steps=3)
+        r = discover(md, yahoo_steps=4)
         done("universe", f"{r['new']} nouveaux actifs" + (f" ; {len(r['errors'])} erreur(s)" if r["errors"] else ""))
         out |= r
     return out
@@ -218,8 +218,29 @@ def _round_trip(s, symbol: str) -> float:
     return 2 * (fee.rate + fee.slippage)
 
 
+EUROPE = (".PA", ".AS", ".DE", ".L", ".SW", ".MI", ".MC", ".BR", ".ST", ".CO", ".HE", ".OL", ".VI", ".LS", ".IR", ".F")
+ASIA = (".T", ".HK", ".SS", ".SZ", ".KS", ".KQ", ".TW", ".AX", ".NS", ".BO", ".SI", ".NZ")
+
+
+def open_now(symbol: str, market: str, now: datetime) -> bool:
+    """Bourse probablement ouverte. Approximatif (heures d'été et jours fériés ignorés) : il ne sert qu'à ne pas gaspiller d'analyses."""
+    if market == "crypto":
+        return True
+    if now.weekday() >= 5:
+        return False
+    if market in ("forex", "commodity", "index") or symbol.endswith(("=X", "=F")) or symbol.startswith("^"):
+        return True
+    m = now.hour * 60 + now.minute
+    if symbol.endswith(EUROPE):
+        return 7 * 60 <= m <= 16 * 60 + 40
+    if symbol.endswith(ASIA):
+        return m <= 8 * 60 + 30
+    return 13 * 60 + 30 <= m <= 21 * 60 + 5  # New York et Toronto
+
+
 def _pick(budget: int) -> list[Asset]:
     """Positions d'abord, puis favoris, puis les actifs analysés il y a le plus longtemps.
+    Une crypto est revue toutes les 12 minutes ; une action toutes les 25 minutes quand sa bourse est ouverte, et rarement quand elle est fermée.
 
     Le tri et les limites sont faits par la base : l'offre gratuite de Supabase plafonne aussi le volume de données lu.
     """
@@ -228,11 +249,11 @@ def _pick(budget: int) -> list[Asset]:
     with acting(EVERYONE), session_scope() as s:
         held, fav = list(s.scalars(select(Position.symbol))), list(s.scalars(select(Favorite.symbol)))
         out = list(s.scalars(select(Asset).where(Asset.symbol.in_(held), or_(last.is_(None), last < now - timedelta(minutes=14)))))
-        for provider, quota, wait in (("binance", budget, timedelta(minutes=55)), ("yahoo", budget // 2, timedelta(hours=3))):
-            # Quota par fournisseur : Binance, rapide, n'est pas ralenti par Yahoo, et inversement.
+        # Quota par fournisseur : Binance, rapide, n'est pas ralenti par Yahoo, et inversement. Yahoo est ménagé : environ 500 demandes par heure.
+        for provider, quota, wait in (("binance", budget, timedelta(minutes=12)), ("yahoo", min(18, budget // 2), timedelta(minutes=25))):
             q = select(Asset).where(Asset.active, Asset.failures < 6, Asset.provider == provider, Asset.symbol.not_in(held), or_(last.is_(None), last < now - wait))
-            q = q.order_by(Asset.symbol.in_(fav).desc(), last.asc().nulls_first(), Asset.turnover_eur.desc().nulls_last()).limit(quota * 2)
-            rows = [a for a in s.scalars(q) if a.last_analyzed_at is None or now - a.last_analyzed_at >= wait * (1 + a.failures)]
+            q = q.order_by(Asset.symbol.in_(fav).desc(), last.asc().nulls_first(), Asset.turnover_eur.desc().nulls_last()).limit(quota * 6)
+            rows = [a for a in s.scalars(q) if a.last_analyzed_at is None or now - a.last_analyzed_at >= (wait if open_now(a.symbol, a.market, now) else timedelta(hours=8)) * (1 + a.failures)]
             out += rows[:quota]
     crypto = [a for a in out if a.provider != "yahoo"]
     yahoo = [a for a in out if a.provider == "yahoo"]

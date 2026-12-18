@@ -37,8 +37,9 @@ def engine_clock(s: Session) -> dict:
     age = (now - st.last_cycle_at).total_seconds() if st.last_cycle_at else None
     running = bool(st.lease_until and st.lease_until > now)
     state = "never" if age is None and not running else "running" if running else "ok" if age <= c.engine_stale_seconds else "stopped"
+    hour = sum(((r or {}).get("scan") or {}).get("analysed", 0) for r in s.scalars(select(EngineRun.stats).where(EngineRun.started_at > now - timedelta(hours=1))))
     return {"state": state, "last_cycle_at": iso(st.last_cycle_at), "age_seconds": age, "heartbeat_at": iso(st.heartbeat_at), "interval_seconds": c.engine_interval_seconds,
-            "data_suspended": st.data_suspended, "data_reason": st.data_reason}
+            "data_suspended": st.data_suspended, "data_reason": st.data_reason, "analysed_hour": hour}
 
 
 def engine_view(s: Session) -> dict:

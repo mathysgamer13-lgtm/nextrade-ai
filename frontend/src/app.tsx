@@ -49,7 +49,7 @@ function EngineRail() {
   const unread = useQuery({ queryKey: ["notifications"], queryFn: () => api<{ unread: number }>("/notifications?limit=50"), refetchInterval: 60_000 }).data?.unread;
   const bad = error || e?.state === "stopped" || e?.halted, warn = e?.data_suspended || e?.state === "never";
   const text = error ? (error as Error).message : !e ? "Connexion au serveur" : e.halted ? "Coupe-circuit déclenché" : e.state === "stopped" ? `Moteur arrêté, dernier cycle ${ago(e.last_cycle_at)}` : e.state === "never" ? "Premier cycle en attente"
-    : e.data_suspended ? "Achats suspendus, données insuffisantes" : e.state === "running" ? "Analyse des marchés en cours" : `Dernier cycle ${ago(e.last_cycle_at)}`;
+    : e.data_suspended ? "Achats suspendus, données insuffisantes" : e.state === "running" ? "Analyse des marchés en cours" : e.analysed_hour ? `${e.analysed_hour} analyses en une heure, dernière ${ago(e.last_cycle_at)}` : `Dernier cycle ${ago(e.last_cycle_at)}`;
   return (
     <div className="sticky top-0 z-30 bg-nuit/70 pt-[env(safe-area-inset-top)] backdrop-blur-xl">
       <div className="mx-auto flex h-11 max-w-6xl items-center gap-2.5 px-4 text-[13px] lg:px-8">

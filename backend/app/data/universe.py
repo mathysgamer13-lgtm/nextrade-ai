@@ -76,7 +76,7 @@ def discover(md: MarketData, yahoo_steps: int = 3) -> dict:
             if i.quote:
                 md.remember_quote(i.quote)
 
-    run("Binance", "binance", "discover", 80)
+    run("Binance", "binance", "discover", 150)
     plan = [("discover_screen", x) for x in STOCK_SCREENS + ETF_SCREENS] + [("discover_region", r) for r in REGIONS]
     with session_scope() as s:
         job = s.get(ScheduledJob, "universe_cursor") or ScheduledJob(name="universe_cursor", last_status="0")

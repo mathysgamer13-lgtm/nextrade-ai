@@ -32,7 +32,7 @@ export interface Portfolio {
 }
 export interface Engine {
   state: "never" | "running" | "ok" | "stopped"; last_cycle_at: string | null; age_seconds: number | null; interval_seconds: number; ai_enabled: boolean; halted: boolean; halt_reason: string; halted_at: string | null;
-  data_suspended: boolean; data_reason: string;
+  data_suspended: boolean; data_reason: string; analysed_hour?: number;
 }
 export interface Preferences { start_page: string; chart_type: "candles" | "line"; chart_interval: "15m" | "1h" | "4h" | "1d"; show_averages: boolean; hide_amounts: boolean; motion: boolean }
 export interface PlanStatus { active: boolean; owner: boolean; plan: string; name: string; until: string | null; source: string; messages: number; backtest: boolean; capital: boolean; trial_used: boolean; stripe: boolean; payments: boolean }
