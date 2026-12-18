@@ -26,3 +26,17 @@ La perle en bas à droite ouvre la conversation, sur tous les écrans. Vous pouv
 - Un actif prioritaire est analysé plus souvent et accepté avec 5 points de moins. Il lui faut toujours un vrai signal.
 - Un ordre demandé dans la conversation n'est exécuté qu'après votre appui sur « Acheter » ou « Vendre », et passe par les mêmes contrôles de risque que les autres.
 - Aucun ordre réel ne peut être passé depuis la conversation.
+
+## Comment l'IA décide seule
+
+Elle n'attend pas un pourcentage fixé à l'avance. À chaque passage, elle juge chacune de ses positions :
+
+- elle vend quand la raison d'acheter a disparu : tendance retournée, score effondré ;
+- elle encaisse la moitié d'un gros gain quand le mouvement s'essouffle, et laisse courir le reste ;
+- elle relève son stop à mesure que le gain grandit : une position qui a bien monté ne peut plus finir en perte ;
+- elle vend une position qui ne bouge plus depuis des jours, pour utiliser l'argent ailleurs ;
+- quand le portefeuille est plein, elle remplace sa position la plus faible par une occasion nettement meilleure ;
+- quand le marché chute dans son ensemble (bitcoin ou S&P 500 en baisse), elle devient plus exigeante et achète de plus petits montants ;
+- chaque soir, elle envoie un bilan de sa journée.
+
+Les seuils sont calculés d'après la volatilité habituelle de chaque actif. La consigne « encaisse à 10 % » reste possible, mais n'est plus nécessaire.

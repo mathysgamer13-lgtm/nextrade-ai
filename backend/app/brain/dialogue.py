@@ -221,7 +221,7 @@ class Dialogue:
         if (m := has(rf"{NUM}\s*(?:€|euros)?")) and has(r"valeur|vaut|vaudra|portefeuille|capital|atteint|atteindre|arrive a|arrete[- ]toi|t'arretes?|stop a|jusqu'a") and has(r"atteint|atteindre|arrive|arrete|vaut|vaudra|jusqu'a|stop|objectif|monte|amene"):
             return self.goal(t, number(m), False, say, target=True)
         if has(r"\b(quand|des que|lorsque|si)\b(?! possible| tu peux)") and has(rf"\b(?:vends?|vendre|{VERBS})\b"):
-            return say("Je ne sais pas retenir un ordre avec une condition. Chaque position a déjà un stop et un objectif de gain qui vendent tout seuls : vous pouvez les changer dans Portefeuille.")
+            return say("Je ne sais pas retenir un ordre avec une condition. Je juge déjà moi-même chaque position à chaque passage : je vends quand la tendance se retourne, j'encaisse une partie quand le mouvement s'essouffle et je relève mon stop à mesure que le gain grandit.")
         if has(rf"pas plus de|maximum|au plus") and has(NUM) and (a := self.asset(re.sub(NUM, " ", t))):
             return say(f"Je ne sais pas fixer un plafond pour {a.name} seulement. Je peux limiter tous mes achats, par exemple « pas plus de {number(has(NUM)):.0f} € par achat », ou éviter {a.name}.")
         # Consignes chiffrées, avant les ordres : « pas plus de 100 € par achat » n'est pas un achat.

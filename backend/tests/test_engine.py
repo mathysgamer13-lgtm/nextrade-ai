@@ -73,7 +73,7 @@ def test_l_ia_achete_seule_puis_respecte_la_suspension(seeded):
     with session_scope() as s:
         t = s.scalar(select(Trade))
         p = s.scalar(select(Position).where(Position.symbol == t.symbol))
-        assert t.origin == "auto" and p.stop_loss < t.fill_price < p.take_profit and p.managed_by == "auto"
+        assert t.origin == "auto" and p.stop_loss < t.fill_price and p.take_profit is None and p.managed_by == "auto"
         loss = p.qty * (t.fill_price - p.stop_loss) * t.fx
         assert loss <= 10  # 1 % du capital
         n = s.scalar(select(func.count()).select_from(Trade))

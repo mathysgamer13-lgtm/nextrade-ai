@@ -24,6 +24,7 @@ from ..db import session_scope, utcnow
 from ..models import (Analysis, Asset, AuditLog, Backtest, CandleCache, ChatMessage, Decision, EngineRun, EquitySnapshot, Favorite, MemoryEvent, Notification, Portfolio, Position,
                       Prediction, ScheduledJob, User)
 from ..notify import notify
+from ..trading import judgment
 from ..trading.autotrader import remembered, run_entries, run_exits
 from ..events import emit
 from ..brain import experience
@@ -321,7 +322,10 @@ def _scan_and_trade(md: MarketData, owner: str, deadline: float) -> dict:
         # Sans abonnement actif, l'IA cesse d'acheter et de vendre pour ce compte.
         trading = [uid for uid, u in s.execute(select(Portfolio.id, User).outerjoin(User, User.id == Portfolio.id).where(Portfolio.ai_enabled).order_by(Portfolio.id)).all() if u is None or active(u)]
     signals = results + remembered({r.symbol for r in results}) if trading else []
-    res, errors = for_each(trading, lambda uid: (run_exits(broker, results), run_entries(broker, signals)))
+    res, errors = for_each(trading, lambda uid: (run_exits(broker, results) + judgment.manage(broker), run_entries(broker, signals)))
+    if trading and utcnow().hour >= 21 and due("journal", timedelta(hours=20)):
+        for_each(trading, lambda uid: judgment.journal())
+        done("journal")
     sold, bought = res.get(OWNER_ID, ([], []))
     return {"analysed": len(results), "new": new, "tried": tried, "skipped": skipped, "failures": fails[:12], "bought": bought, "sold": sold, "accounts": len(trading),
             "account_errors": errors}
