@@ -38,6 +38,7 @@ function Detail({ a }: { a: AssetDetail }) {
       <ChartPanel a={a} />
       <div className="mt-8 lg:grid lg:grid-cols-2 lg:gap-10">
         <Section title="Analyse de l'IA" aside={<Button kind="text" busy={run.isPending} onClick={() => run.mutate()}>Analyser maintenant</Button>}>
+          <p className="pt-3 text-[13px] text-brume">Analyse automatique, la même pour tous, utilisée pour le portefeuille virtuel. Ce n'est pas un conseil en investissement.</p>
           {a.full_analysis ? <AnalysisView x={a.full_analysis} ccy={a.currency} /> : <Empty>Cet actif n'a pas encore été analysé. Le moteur y viendra, ou lancez l'analyse vous-même.</Empty>}
         </Section>
         <div>

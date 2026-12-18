@@ -21,7 +21,7 @@ from ..data.service import MarketData, analysis_interval, get_market_data, group
 from ..data.yahoo import UNCLEAR
 from ..data.universe import discover, seed
 from ..db import session_scope, utcnow
-from ..models import (Analysis, Asset, AuditLog, Backtest, CandleCache, ChatMessage, Decision, EngineRun, EquitySnapshot, Favorite, MemoryEvent, Notification, Portfolio, Position,
+from ..models import (Analysis, Asset, AuditLog, BrokerAccount, Backtest, CandleCache, ChatMessage, Decision, EngineRun, EquitySnapshot, Favorite, MemoryEvent, Notification, Portfolio, Position,
                       Prediction, ScheduledJob, User)
 from ..notify import notify
 from ..trading import judgment
@@ -160,10 +160,13 @@ def _news(deadline: float) -> dict:
 
 
 def _broker(md: MarketData) -> dict:
-    """Reproduit chez le courtier du propriétaire les décisions virtuelles de l'IA, s'il en a relié un."""
+    """Reproduit chez le courtier de chaque compte abonné les décisions virtuelles de son IA, s'il en a relié un (argent réel : propriétaire seulement)."""
     from ..courtier.desk import mirror
-    with acting(OWNER_ID):
-        return mirror(md)
+    with acting(EVERYONE), session_scope() as s:
+        uids = sorted(set(s.scalars(select(BrokerAccount.user_id))))
+        ok = {u.id for u in s.scalars(select(User).where(User.id.in_(uids))) if active(u)}
+    res, errors = for_each([u for u in uids if u in ok], lambda uid: mirror(md))
+    return (res.get(OWNER_ID) or {}) | {"accounts": len(res), "account_errors": errors}
 
 
 def _lessons(md: MarketData) -> dict:

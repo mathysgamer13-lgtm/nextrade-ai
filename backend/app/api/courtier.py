@@ -1,4 +1,4 @@
-"""Compte chez un vrai courtier : réservé au propriétaire."""
+"""Compte chez un courtier. Le compte démo (argent fictif) est ouvert à tous les abonnés ; l'argent réel reste réservé au propriétaire."""
 from __future__ import annotations
 
 from typing import Literal
@@ -14,9 +14,14 @@ from ..courtier.t212 import CourtierError
 from ..data.service import get_market_data
 from ..db import get_db, session_scope, utcnow
 from ..models import BrokerAccount, BrokerOrder, User
-from ..security import audit, owner_only
+from ..security import audit, current_user
 
-router = APIRouter(prefix="/api/broker", tags=["courtier"], dependencies=[Depends(owner_only)])
+router = APIRouter(prefix="/api/broker", tags=["courtier"], dependencies=[Depends(current_user)])
+
+
+def guard(mode: str, u: User) -> None:
+    if mode == "live" and u.role != "owner":
+        raise HTTPException(403, "L'argent réel est réservé au propriétaire du site. Vous pouvez utiliser le compte démo, avec de l'argent fictif.")
 Mode = Literal["demo", "live"]
 iso = lambda d: d.isoformat() if d else None  # noqa: E731
 RISK_PHRASE = "JE PEUX TOUT PERDRE"
@@ -28,10 +33,11 @@ def order_view(o: BrokerOrder) -> dict:
 
 
 @router.get("")
-def overview(s: Session = Depends(get_db)):
+def overview(s: Session = Depends(get_db), u: User = Depends(current_user)):
     accs = [{"mode": a.mode, "currency": a.currency, "cap_eur": a.cap_eur, "autopilot": a.autopilot, "paused": a.paused, "pause_reason": a.pause_reason, "synced_at": iso(a.synced_at), "error": a.error,
              "created_at": iso(a.created_at), "snapshot": a.snapshot, "engaged": desk.engaged(s, a.mode, a.snapshot)} for a in s.scalars(select(BrokerAccount))]
-    return {"accounts": accs, "gates": desk.gates(s), "orders": [order_view(o) for o in s.scalars(select(BrokerOrder).order_by(BrokerOrder.id.desc()).limit(60))], "phrase": RISK_PHRASE}
+    owner = u.role == "owner"
+    return {"owner": owner, "accounts": [a for a in accs if owner or a["mode"] == "demo"], "gates": desk.gates(s) if owner else None, "orders": [order_view(o) for o in s.scalars(select(BrokerOrder).order_by(BrokerOrder.id.desc()).limit(60))], "phrase": RISK_PHRASE}
 
 
 class Link(BaseModel):
@@ -51,7 +57,8 @@ def _try(fn):
 
 
 @router.post("/{mode}/link")
-def link(mode: Mode, body: Link, u: User = Depends(owner_only)):
+def link(mode: Mode, body: Link, u: User = Depends(current_user)):
+    guard(mode, u)
     ok = body.adult and body.phrase.strip().upper() == RISK_PHRASE
     _try(lambda: desk.link(mode, body.key.strip(), body.secret.strip(), ok, body.cap_eur))
     with session_scope() as s:
@@ -60,7 +67,8 @@ def link(mode: Mode, body: Link, u: User = Depends(owner_only)):
 
 
 @router.delete("/{mode}/link")
-def unlink(mode: Mode, s: Session = Depends(get_db), u: User = Depends(owner_only)):
+def unlink(mode: Mode, s: Session = Depends(get_db), u: User = Depends(current_user)):
+    guard(mode, u)
     s.execute(delete(BrokerAccount).where(BrokerAccount.mode == mode))
     s.execute(update(BrokerOrder).where(BrokerOrder.mode == mode, BrokerOrder.status == "proposed").values(status="cancelled", closed_at=utcnow()))
     audit(s, u.email, f"courtier.retrait_{mode}")
@@ -75,7 +83,8 @@ class Options(BaseModel):
 
 
 @router.put("/{mode}")
-def options(mode: Mode, body: Options, s: Session = Depends(get_db), u: User = Depends(owner_only)):
+def options(mode: Mode, body: Options, s: Session = Depends(get_db), u: User = Depends(current_user)):
+    guard(mode, u)
     a = desk.account(s, mode)
     if a is None:
         raise HTTPException(404, "Aucun compte relié")
@@ -93,14 +102,15 @@ def options(mode: Mode, body: Options, s: Session = Depends(get_db), u: User = D
 
 
 @router.post("/stop")
-def stop(s: Session = Depends(get_db), u: User = Depends(owner_only)):
+def stop(s: Session = Depends(get_db), u: User = Depends(current_user)):
     audit(s, u.email, "courtier.arret_urgence")
     s.commit()
     return {"stopped": desk.stop_all()}
 
 
 @router.post("/{mode}/sync")
-def sync(mode: Mode):
+def sync(mode: Mode, u: User = Depends(current_user)):
+    guard(mode, u)
     _try(lambda: desk.sync(mode))
     return {"ok": True}
 
@@ -115,7 +125,8 @@ class OrderIn(BaseModel):
 
 
 @router.post("/{mode}/orders")
-def propose(mode: Mode, body: OrderIn):
+def propose(mode: Mode, body: OrderIn, u: User = Depends(current_user)):
+    guard(mode, u)
     """Prépare l'ordre et rend ses contrôles. Rien ne part avant la confirmation."""
     if body.side == "buy" and body.amount_eur is None:
         raise HTTPException(422, "Montant obligatoire")
@@ -125,7 +136,10 @@ def propose(mode: Mode, body: OrderIn):
 
 
 @router.post("/orders/{oid}/confirm")
-def confirm(oid: int, u: User = Depends(owner_only)):
+def confirm(oid: int, u: User = Depends(current_user)):
+    with session_scope() as s:
+        if o := s.get(BrokerOrder, oid):
+            guard(o.mode, u)
     o = _try(lambda: desk.send(oid))
     with session_scope() as s:
         audit(s, u.email, f"courtier.ordre_{o.mode}", {"symbol": o.symbol, "side": o.side, "montant": o.amount_eur, "statut": o.status})

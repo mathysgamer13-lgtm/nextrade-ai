@@ -233,16 +233,28 @@ def test_argent_reel_verrouille(seeded, t212, auth):
     assert auth.post(f"/api/broker/orders/{live[0].id}/confirm").json()["status"] == "sent" and t212.posts == n + 2
 
 
-def test_reserve_au_proprietaire(seeded, t212, auth):
+def test_argent_reel_reserve_au_proprietaire_demo_ouverte_aux_abonnes(seeded, t212, auth):
     from app.security import COOKIE, create_session
     with session_scope() as s:
         s.add(User(id=2, email="lea@gmail.com", role="member", plan="pro", plan_until=utcnow() + timedelta(days=3)))
         s.flush()
         auth.cookies.set(COOKIE, create_session(s, s.get(User, 2), "x"))
-    for m, p in (("GET", ""), ("POST", "/demo/link"), ("POST", "/stop"), ("POST", "/orders/1/confirm"), ("POST", "/demo/orders")):
-        assert auth.request(m, "/api/broker" + p, json={}).status_code == 403
+    body = {"key": "k" * 12, "secret": "s" * 12, "cap_eur": 100, "adult": True, "phrase": "JE PEUX TOUT PERDRE"}
+    for m, p in (("POST", "/live/link"), ("PUT", "/live"), ("POST", "/live/orders"), ("POST", "/live/sync")):
+        r = auth.request(m, "/api/broker" + p, json=body if p.endswith("link") else {"symbol": "AAPL", "side": "buy", "amount_eur": 10, "order_id": "abcdefgh"} if p.endswith("orders") else {})
+        assert r.status_code == 403 and "propriétaire" in r.json()["detail"], p
     with acting(2), pytest.raises(CourtierError, match="propriétaire"):
-        linked()
+        desk.link("live", "k" * 12, "s" * 12, True, 100)
+    assert auth.post("/api/broker/demo/link", json=body | {"adult": False, "phrase": ""}).status_code == 200
+    d = auth.get("/api/broker").json()
+    assert not d["owner"] and [a["mode"] for a in d["accounts"]] == ["demo"]
+    with acting(2):
+        p = desk.propose(seeded, "demo", "AAPL", "buy", "moi:1", amount=20)
+        assert p["ok"] and desk.send(p["id"]).status == "sent"
+    # Un abonnement terminé arrête aussi la reproduction des ordres.
+    with session_scope() as s:
+        s.get(User, 2).plan_until = utcnow() - timedelta(minutes=1)
+    assert auth.post("/api/broker/demo/sync").status_code == 402
 
 
 def test_panne_du_courtier_sans_effet_sur_le_moteur(seeded, t212):

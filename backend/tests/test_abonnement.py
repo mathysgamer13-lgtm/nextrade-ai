@@ -156,7 +156,7 @@ def send(client, event, secret="whsec_x", t=None):
 def test_paiement_complet(auth, stripe):
     calls, subs = stripe
     uid = member(auth)
-    r = auth.post("/api/billing/checkout", json={"plan": "elite"})
+    r = auth.post("/api/billing/checkout", json={"plan": "elite", "waiver": True})
     assert r.json()["url"].startswith("https://checkout.stripe.com")
     d = calls[-1][2]
     assert d["line_items[0][price_data][unit_amount]"] == "1999" and d["subscription_data[metadata][plan]"] == "elite" and d["customer_email"] == "lea@gmail.com"
@@ -183,6 +183,21 @@ def test_paiement_complet(auth, stripe):
 
 def test_paiement_non_branche(auth):
     member(auth)
-    r = auth.post("/api/billing/checkout", json={"plan": "pro"})
+    r = auth.post("/api/billing/checkout", json={"plan": "pro", "waiver": True})
     assert r.status_code == 503 and "offrir" in r.json()["detail"]
     assert auth.post("/api/billing/webhook", content=b"{}", headers={"stripe-signature": "x"}).status_code in (403, 503)
+
+
+def test_pages_legales_et_renonciation(auth):
+    r = auth.get("/api/legal/cgu")
+    assert r.status_code == 200 and "simulateur" in r.text and "4,99 €" in r.text and "à renseigner" in r.text
+    owner(auth)
+    assert auth.put("/api/admin/legal", json={"name": "Mathys <b>Test</b>", "status": "Micro-entreprise", "siret": "123", "address": "Paris", "email": "a@b.fr", "mediator": "CM2C"}).status_code == 200
+    m = auth.get("/api/legal/mentions").text
+    assert "Mathys &lt;b&gt;Test&lt;/b&gt;" in m and "<b>Test" not in m  # rien n'est interprété
+    uid = member(auth)
+    assert auth.put("/api/admin/legal", json={}).status_code == 403
+    assert auth.post("/api/billing/checkout", json={"plan": "pro"}).status_code in (422, 503)
+    auth.cookies.clear()
+    assert auth.get("/api/legal/mentions").status_code == 200  # lisible sans compte
+    assert uid

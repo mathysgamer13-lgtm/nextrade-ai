@@ -25,10 +25,10 @@ export const SCREENS: [string, string, ComponentType<{ size?: number }>, string]
   ["/parler", "Parler à l'IA", MessageCircle, "Lui dire ce que vous voulez, lui demander ses raisons"], ["/direct", "En direct", Activity, "Tout ce que fait l'IA, au moment où elle le fait"], ["/lecons", "Ce que l'IA apprend", GraduationCap, "Leçons de ses gains et de ses pertes"], ["/auto", "Auto Trader", Bot, "Activer, régler ou suspendre l'IA"], ["/brain", "NEXTRADE BRAIN", BrainCircuit, "Prédictions, modèles et régimes"], ["/journal", "Journal d'apprentissage", BookOpen, "Séances, réglages, incidents et décisions"],
   ["/strategies", "Stratégies", Shapes, "Résultats et versions des cinq stratégies"], ["/backtest", "Backtesting", FlaskConical, "Tester une stratégie sur le passé"], ["/risques", "Gestion des risques", ShieldCheck, "Limites, corrélations, coupe-circuit"],
   ["/historique", "Historique", History, "Toutes les transactions"], ["/parametres", "Paramètres", Settings, "Compte, frais, notifications"], ["/serveur", "Statut du serveur", ServerCog, "Moteur, fournisseurs, sauvegardes"],
-  ["/courtier", "Courtier et argent réel", Landmark, "Compte démo, puis vrai argent, sous conditions"], ["/abonnement", "Abonnement", Crown, "Votre formule, et les autres"], ["/admin", "Administration", LayoutDashboard, "Abonnés, mois offerts, formules et prix"], ["/comptes", "Comptes", UsersRound, "Inviter d'autres personnes"],
+  ["/courtier", "Courtier et argent réel", Landmark, "Votre IA reproduite sur un compte démo de courtier"], ["/abonnement", "Abonnement", Crown, "Votre formule, et les autres"], ["/admin", "Administration", LayoutDashboard, "Abonnés, mois offerts, formules et prix"], ["/comptes", "Comptes", UsersRound, "Inviter d'autres personnes"],
 ];
 /** Écrans réservés au propriétaire. */
-const OWNER = ["/comptes", "/courtier", "/admin"];
+const OWNER = ["/comptes", "/admin"];
 const TABS = ["/", "/marches", "/direct", "/portefeuille"];
 
 const DEFAULTS: Preferences = { start_page: "/", chart_type: "candles", chart_interval: "1d", show_averages: true, hide_amounts: false, motion: true };

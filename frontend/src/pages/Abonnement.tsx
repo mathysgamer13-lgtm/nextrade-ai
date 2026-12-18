@@ -1,5 +1,6 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Check } from "lucide-react";
+import { useState } from "react";
 import { useSearchParams } from "react-router";
 import { api, post } from "../lib/api";
 import { date, eur } from "../lib/format";
@@ -18,7 +19,8 @@ export default function Abonnement() {
   const q = useQuery({ queryKey: ["billing"], queryFn: () => api<{ status: PlanStatus; plans: Plans }>("/billing") });
   const [params] = useSearchParams(), toast = useToast();
   const go = (u: { url: string }) => { location.href = u.url; };
-  const buy = useMutation({ mutationFn: (plan: TierKey) => post<{ url: string }>("/billing/checkout", { plan }), onSuccess: go, onError: (e: Error) => toast(e.message, true) });
+  const [waiver, setWaiver] = useState(false);
+  const buy = useMutation({ mutationFn: (plan: TierKey) => post<{ url: string }>("/billing/checkout", { plan, waiver }), onSuccess: go, onError: (e: Error) => toast(e.message, true) });
   const manage = useMutation({ mutationFn: () => post<{ url: string }>("/billing/portal"), onSuccess: go, onError: (e: Error) => toast(e.message, true) });
   const lvl = (k: string) => KEYS.indexOf(k as TierKey);
   return (
@@ -29,6 +31,8 @@ export default function Abonnement() {
           : st.active ? <p className="mb-8 text-[17px]">Formule <span className="font-semibold">{st.name}</span>, {SOURCE[st.source]?.toLowerCase()}, jusqu'au {date(st.until)}.{st.stripe && <> Elle se renouvelle chaque mois. <button type="button" className="text-perle" disabled={manage.isPending} onClick={() => manage.mutate()}>Gérer ou résilier</button></>}</p>
           : <Notice kind="warn">Votre compte est en lecture seule : vous voyez tout, mais l'IA ne travaille plus pour vous. Choisissez une formule pour la relancer.</Notice>}
         {!st.owner && !st.payments && <Notice>Le paiement en ligne n'est pas encore ouvert. Demandez au propriétaire de vous offrir un mois.</Notice>}
+        {!st.owner && st.payments && <label className="mb-4 flex max-w-prose gap-3 text-[14px] text-brume"><input type="checkbox" checked={waiver} onChange={(e) => setWaiver(e.target.checked)} className="mt-0.5 size-5 shrink-0 accent-perle" />
+          <span>J'accepte les <a href="/api/legal/cgu" target="_blank" className="text-perle underline">conditions générales</a>, je demande l'accès immédiat au service et je reconnais perdre ainsi mon droit de rétractation de 14 jours.</span></label>}
         <div className="cascade grid gap-4 lg:grid-cols-3">{KEYS.map((k, i) => {
           const t = plans[k], mine = st.active && st.plan === k, top = k === "pro";
           return (
@@ -38,17 +42,19 @@ export default function Abonnement() {
               <p className="mb-5"><span className="titre text-[44px] leading-none">{eur(t.price_eur)}</span><span className={top ? "text-nuit/70" : "text-brume"}> par mois</span></p>
               <ul className="mb-6 flex-1 space-y-2.5 text-[15px]">{perks(t).map((p) => <li key={p} className="flex gap-2.5"><Check size={18} className={cx("mt-0.5 shrink-0", top ? "text-nuit" : "text-perle")} />{p}</li>)}</ul>
               {st.owner ? null : mine ? <p className="flex min-h-11 items-center justify-center font-semibold">Votre formule</p>
-                : <Button kind={top ? "quiet" : "main"} className={cx("w-full", top && "bg-nuit! text-papier!")} busy={buy.isPending && buy.variables === k} disabled={!st.payments || buy.isPending} onClick={() => buy.mutate(k)}>{st.active && st.stripe ? "Changer pour " + t.name : "Choisir " + t.name}</Button>}
+                : <Button kind={top ? "quiet" : "main"} className={cx("w-full", top && "bg-nuit! text-papier!")} busy={buy.isPending && buy.variables === k} disabled={!st.payments || !waiver || buy.isPending} onClick={() => buy.mutate(k)}>{st.active && st.stripe ? "Changer pour " + t.name : "Choisir " + t.name}</Button>}
             </div>
           );
         })}</div>
         <Section className="mt-10" title="Bon à savoir">
           <ul className="max-w-prose list-disc space-y-2 py-3 pl-5 text-[14px] text-brume">
-            <li>Tout se passe avec de l'argent virtuel. Ce n'est pas un conseil en investissement, et les résultats passés ne garantissent rien.</li>
+            <li>L'IA investit de l'argent virtuel, ou de l'argent fictif sur un compte démo de courtier. Ses analyses sont automatiques et les mêmes pour tous : ce ne sont pas des conseils en investissement, et les résultats passés ne garantissent rien.</li>
+            <li>Le site ne passe jamais d'ordre avec votre argent réel. Si vous investissez pour de vrai, vous le faites vous-même chez votre courtier.</li>
             {plans.trial_days > 0 && <li>Chaque nouveau compte a {plans.trial_days} jours d'essai gratuit de la formule Pro, sans carte bancaire.</li>}
             <li>Le paiement est géré par Stripe : le site ne voit jamais votre carte. Vous pouvez résilier à tout moment ; l'accès dure jusqu'à la fin du mois payé.</li>
             <li>Sans abonnement, votre compte reste visible en lecture seule. Rien n'est effacé.</li>
           </ul>
+          <p className="text-[13px]"><a className="text-perle underline" href="/api/legal/cgu" target="_blank">Conditions générales</a> · <a className="text-perle underline" href="/api/legal/mentions" target="_blank">Mentions légales</a></p>
         </Section>
       </>}</Query>
     </Page>

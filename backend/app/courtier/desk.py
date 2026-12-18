@@ -121,8 +121,8 @@ def _benchmark(pf: Portfolio) -> float | None:
 def link(mode: str, key: str, secret: str, consent: bool = False, cap: float = 100.0) -> None:
     with session_scope() as s:
         u = s.get(User, current_uid())
-        if u is None or u.role != "owner":
-            raise CourtierError("Réservé au propriétaire : faire investir d'autres personnes demande un agrément")
+        if u is None or (mode == "live" and u.role != "owner"):
+            raise CourtierError("L'argent réel est réservé au propriétaire du site : faire investir l'argent d'autres personnes demande un agrément")
         if mode == "live":
             if not gates(s)["live_ok"]:
                 raise CourtierError("Les essais en démo ne sont pas terminés")
@@ -311,6 +311,8 @@ def send(oid: int) -> BrokerOrder:
         a = account(s, o.mode)
         if a is None:
             raise CourtierError("Aucun compte relié")
+        if o.mode == "live" and (u := s.get(User, current_uid())) is not None and u.role != "owner":
+            raise CourtierError("L'argent réel est réservé au propriétaire du site")
         if a.paused and o.side == "buy":
             raise CourtierError("Arrêt d'urgence actif : aucun achat")
         if o.expires_at and o.expires_at < utcnow():

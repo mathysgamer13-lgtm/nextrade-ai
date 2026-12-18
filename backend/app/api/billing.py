@@ -29,6 +29,7 @@ def mine(s: Session = Depends(get_db), u: User = Depends(current_user)):
 class Choice(BaseModel):
     model_config = ConfigDict(extra="forbid")
     plan: Plan
+    waiver: bool = False  # exécution immédiate demandée, renonciation au droit de rétractation
 
 
 @router.post("/billing/checkout")
@@ -37,6 +38,9 @@ def checkout(body: Choice, s: Session = Depends(get_db), u: User = Depends(curre
         raise HTTPException(409, "Le propriétaire a déjà tout, gratuitement")
     if u.stripe_sub and u.plan == body.plan and ab.active(u):
         raise HTTPException(409, "C'est déjà votre formule")
+    if not body.waiver:
+        raise HTTPException(422, "Cochez la case : l'accès commence tout de suite, ce qui met fin au droit de rétractation")
+    audit(s, u.email, "abonnement.renonciation_retractation", {"formule": body.plan})
     return {"url": ab.checkout(s, u, body.plan, get_settings().site_url)}
 
 

@@ -35,6 +35,7 @@ export default function Admin() {
           <Section title="Mois offerts en attente d'inscription">{d.gifts.length ? d.gifts.map((g) => <div key={g.email} className="filet flex items-center justify-between gap-3 border-b py-3"><span className="min-w-0"><span className="block truncate">{g.email}</span><span className="text-[13px] text-brume">{g.months} mois {d.plans[g.plan].name}{g.note && `, ${g.note}`}</span></span><Button kind="text" onClick={() => ungive.mutate(g.email)}>Annuler</Button></div>) : <Empty>Offrez des mois à une adresse : ils s'appliqueront dès que la personne crée son compte.</Empty>}</Section>
         </div><div>
           <Formules plans={d.plans} />
+          <Editeur />
         </div></div>
       </>; }}</Query>
       {gift && q.data && <Offrir email={gift.email} plans={q.data.plans} onClose={() => setGift(null)} />}
@@ -97,5 +98,28 @@ function Stripe({ webhook, env }: { webhook: string; env: string[] }) {
         <li>Sur Render, page Environment, ajoutez <span className="chiffre">{env[0]}</span> (la clé secrète) et <span className="chiffre">{env[1]}</span> (le secret du webhook, qui commence par whsec_).</li>
       </ol>
     </Notice>
+  );
+}
+
+interface Legal { name: string; status: string; siret: string; address: string; email: string; mediator: string }
+const FIELDS: [keyof Legal, string, string][] = [["name", "Nom et prénom, ou nom de la société", ""], ["status", "Statut", "Entrepreneur individuel (micro-entreprise)"], ["siret", "Numéro SIRET", ""],
+  ["address", "Adresse (une domiciliation est possible)", ""], ["email", "Adresse e-mail de contact", ""], ["mediator", "Médiateur de la consommation (nom et site)", ""]];
+/** Mentions légales : obligatoires pour vendre en ligne. Elles apparaissent dans les pages Conditions et Mentions légales. */
+function Editeur() {
+  const qc = useQueryClient(), toast = useToast();
+  const q = useQuery({ queryKey: ["legal"], queryFn: () => api<Legal>("/admin/legal") });
+  const [f, setF] = useState<Legal | null>(null);
+  const save = useMutation({ mutationFn: () => put("/admin/legal", f), onSuccess: () => { qc.invalidateQueries({ queryKey: ["legal"] }); setF(null); toast("Mentions légales enregistrées"); }, onError: (e: Error) => toast(e.message, true) });
+  const v = f ?? q.data;
+  if (!v) return null;
+  const missing = FIELDS.filter(([k]) => !v[k]).length;
+  return (
+    <Section title="Mentions légales">
+      <p className="py-3 text-[14px] text-brume">{missing ? `Encore ${missing} information${missing > 1 ? "s" : ""} à remplir : elles sont obligatoires avant de vendre le moindre abonnement.` : "Complètes."} Elles s'affichent dans les <a className="text-perle underline" href="/api/legal/cgu" target="_blank">conditions</a> et les <a className="text-perle underline" href="/api/legal/mentions" target="_blank">mentions légales</a>.</p>
+      <form onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
+        {FIELDS.map(([k, label, ph]) => <Field key={k} label={label} placeholder={ph} value={v[k]} maxLength={k === "address" || k === "mediator" ? 200 : 120} onChange={(e) => setF({ ...v, [k]: e.target.value })} />)}
+        <Button type="submit" kind="main" className={cx("w-full", !f && "invisible")} busy={save.isPending}>Enregistrer</Button>
+      </form>
+    </Section>
   );
 }

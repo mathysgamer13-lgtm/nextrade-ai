@@ -1,6 +1,6 @@
 # Relier un vrai courtier
 
-Réservé au propriétaire du site. Les membres invités restent toujours en virtuel : gérer l'argent d'autres personnes demande un agrément.
+Tous les abonnés peuvent relier un compte **démo** (argent fictif). L'argent réel reste réservé au propriétaire : transmettre des ordres ou gérer l'argent d'autres personnes demande un agrément de l'AMF, et le site ne le fait jamais.
 
 **Vous pouvez perdre tout l'argent engagé. Rien ne prouve que cette IA gagne de l'argent.**
 

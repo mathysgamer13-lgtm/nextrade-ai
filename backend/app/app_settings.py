@@ -87,6 +87,16 @@ class Plans(Strict):
     trial_days: int = Field(3, ge=0, le=60)
 
 
+class Legal(Strict):
+    """Réservé au propriétaire : qui édite le site, affiché dans les mentions légales et les conditions."""
+    name: str = Field("", max_length=120)
+    status: str = Field("", max_length=120)  # par exemple « Entrepreneur individuel (micro-entreprise) »
+    siret: str = Field("", max_length=20)
+    address: str = Field("", max_length=200)
+    email: str = Field("", max_length=120)
+    mediator: str = Field("", max_length=200)  # médiateur de la consommation : nom et adresse du site
+
+
 class Mandate(Strict):
     """Ce que le propriétaire du compte a demandé à son IA, en lui parlant."""
     goal_eur: float | None = Field(None, gt=0, le=1e7)
@@ -108,6 +118,7 @@ SECTIONS: dict[str, type[BaseModel]] = {
     "access": AccessSettings,
     "mandate": Mandate,
     "plans": Plans,
+    "legal": Legal,
 }
 
 

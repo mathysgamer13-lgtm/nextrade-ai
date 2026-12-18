@@ -6,7 +6,7 @@ import { eur, pct } from "../lib/format";
 import { useLivePortfolio } from "../lib/live";
 import type { Asset, Engine, Point, Portfolio } from "../lib/types";
 import { isInstalled, isIOS } from "../lib/push";
-import { useEngine, useOwner } from "../app";
+import { useEngine } from "../app";
 import { Orbite } from "../ui/Orbite";
 import { EquityArea } from "../ui/charts";
 import { Bar, Roll } from "../ui/motion";
@@ -17,7 +17,7 @@ import { AssetRow, Empty, Notice, Query, Section, Segmented, Skeleton, Stat, ton
 
 export default function Dashboard() {
   const pf = useQuery({ queryKey: ["portfolio"], queryFn: () => api<Portfolio>("/portfolio"), refetchInterval: 30_000 });
-  const engine = useEngine().data, owner = useOwner();
+  const engine = useEngine().data;
   const [tip, setTip] = useState(() => { try { return isIOS && !isInstalled && !localStorage.getItem("nt-tip"); } catch { return false; } });
   const hide = () => { try { localStorage.setItem("nt-tip", "1"); } catch { /* sans conséquence */ } setTip(false); };
   return (
@@ -27,7 +27,7 @@ export default function Dashboard() {
         {tip && <Notice action={<button type="button" className="text-perle" onClick={hide}>Compris</button>}>Pour installer l'application : touchez Partager dans Safari, puis « Sur l'écran d'accueil ».</Notice>}
         {engine?.halted && <Notice kind="bad" action={<Link to="/risques" className="text-perle">Examiner</Link>}>Coupe-circuit déclenché : {engine.halt_reason}. Aucun nouvel achat avant votre accord.</Notice>}
       </div>
-      {owner && <div className="mb-3 px-5 lg:px-8"><Profils at="virtuel" /></div>}
+      <div className="mb-3 px-5 lg:px-8"><Profils at="virtuel" /></div>
       <Query q={pf} rows={6}>{(p) => <Home base={p} engine={engine} />}</Query>
     </div>
   );

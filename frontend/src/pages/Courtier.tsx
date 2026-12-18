@@ -16,7 +16,7 @@ interface Gate { label: string; value: number; goal: number; ok: boolean }
 interface Pos { ticker: string; name: string; quantity: number; available: number; value: number; pnl: number; cost: number }
 interface Account { mode: Mode; cap_eur: number; autopilot: boolean; paused: boolean; pause_reason: string; synced_at: string | null; error: string; engaged: number; snapshot: { total?: number; cash?: number; invested?: number; unrealized?: number; positions?: Pos[] } }
 interface BOrder { id: number; mode: Mode; symbol: string; ticker: string; name: string; side: "buy" | "sell"; quantity: number; amount_eur: number; origin: "manual" | "ia"; status: string; reason: string; error: string; created_at: string; expires_at: string | null; fill_value: number | null }
-interface Data { accounts: Account[]; gates: { live: Gate[]; live_ok: boolean; auto: Gate[]; auto_ok: boolean; virtual_return: number; benchmark_return: number | null }; orders: BOrder[]; phrase: string }
+interface Data { owner: boolean; accounts: Account[]; gates: null | { live: Gate[]; live_ok: boolean; auto: Gate[]; auto_ok: boolean; virtual_return: number; benchmark_return: number | null }; orders: BOrder[]; phrase: string }
 
 const STATUS: Record<string, [string, string]> = { proposed: ["À confirmer", "text-ambre"], sending: ["Envoi en cours", "text-ambre"], sent: ["Envoyé, en attente d'exécution", "text-ambre"], filled: ["Exécuté", "text-papier"], rejected: ["Refusé", "text-corail"], unknown: ["Sort inconnu, vérification en cours", "text-ambre"], expired: ["Expiré", "text-brume"], cancelled: ["Annulé", "text-brume"] };
 const NAMES: Record<Mode, string> = { demo: "Démo courtier", live: "Argent réel" };
@@ -24,6 +24,7 @@ const NAMES: Record<Mode, string> = { demo: "Démo courtier", live: "Argent rée
 export default function Courtier() {
   const { mode } = useParams();
   const q = useQuery({ queryKey: ["broker"], queryFn: () => api<Data>("/broker"), refetchInterval: 20_000 });
+  if (q.data && !q.data.owner && mode === "live") return <Navigate replace to="/courtier/demo" />;
   if (mode !== "demo" && mode !== "live") return q.data ? <Navigate replace to={`/courtier/${q.data.accounts.some((a) => a.mode === "live") ? "live" : "demo"}`} /> : null;
   const acc = q.data?.accounts.find((a) => a.mode === mode), g = q.data?.gates;
   return (
@@ -56,8 +57,8 @@ function Danger() {
 /** Profil réel pas encore relié : l'avertissement d'abord, les verrous ensuite, le formulaire seulement quand tout est ouvert. */
 function Avant({ d }: { d: Data }) {
   return <div className="lg:grid lg:grid-cols-2 lg:gap-12"><div><Danger /></div><div>
-    <Section title="Avant d'engager un euro"><p className="max-w-prose py-3 text-[14px] text-brume">Le compte démo du courtier utilise de l'argent fictif mais de vrais ordres. Il sert à vérifier que tout se passe bien, sans rien risquer.</p><Verrous items={d.gates.live} /></Section>
-    {d.gates.live_ok ? <Relier mode="live" d={d} /> : <Notice kind="warn">Ce profil reste fermé tant que ces essais ne sont pas réussis. Commencez par « Démo courtier ».</Notice>}
+    <Section title="Avant d'engager un euro"><p className="max-w-prose py-3 text-[14px] text-brume">Le compte démo du courtier utilise de l'argent fictif mais de vrais ordres. Il sert à vérifier que tout se passe bien, sans rien risquer.</p><Verrous items={d.gates?.live ?? []} /></Section>
+    {d.gates?.live_ok ? <Relier mode="live" d={d} /> : <Notice kind="warn">Ce profil reste fermé tant que ces essais ne sont pas réussis. Commencez par « Démo courtier ».</Notice>}
   </div></div>;
 }
 
@@ -118,12 +119,13 @@ function Compte({ a, d }: { a: Account; d: Data }) {
           <p className="max-w-prose py-3 text-[14px] text-brume">C'est la même IA que sur votre capital virtuel : elle y apprend de ses erreurs, et ses décisions sur les actions et les ETF sont reprises ici, à l'échelle de votre plafond.</p>
           {live ? <>
             <Notice kind="warn">Les ventes attendent aussi votre accord, même pour limiter une perte. Aucun stop n'est posé chez le courtier : surveillez vos notifications.</Notice>
-            <Toggle label="Acheter sans me demander" detail={d.gates.auto_ok ? "Les conditions sont remplies. Le risque de perte reste entier." : "Verrouillé : l'IA propose, vous confirmez chaque ordre"} checked={a.autopilot && d.gates.auto_ok} disabled={!d.gates.auto_ok || set.isPending} onChange={(v) => set.mutate({ autopilot: v })} />
-            <h3 className="pb-1 pt-5 font-semibold">Ce qu'elle doit d'abord prouver</h3><Verrous items={d.gates.auto} />
-            <p className="pt-3 text-[13px] text-brume">Résultat virtuel {pct(d.gates.virtual_return)}{d.gates.benchmark_return != null && `, contre ${pct(d.gates.benchmark_return)} pour un ETF monde sur la même période`}.</p></>
+            <Toggle label="Acheter sans me demander" detail={d.gates?.auto_ok ? "Les conditions sont remplies. Le risque de perte reste entier." : "Verrouillé : l'IA propose, vous confirmez chaque ordre"} checked={a.autopilot && !!d.gates?.auto_ok} disabled={!d.gates?.auto_ok || set.isPending} onChange={(v) => set.mutate({ autopilot: v })} />
+            <h3 className="pb-1 pt-5 font-semibold">Ce qu'elle doit d'abord prouver</h3><Verrous items={d.gates?.auto ?? []} />
+            <p className="pt-3 text-[13px] text-brume">Résultat virtuel {pct(d.gates?.virtual_return)}{d.gates?.benchmark_return != null && `, contre ${pct(d.gates.benchmark_return)} pour un ETF monde sur la même période`}.</p></>
             : <Toggle label="Reprendre les ordres de l'IA" detail="Envoyés automatiquement, avec l'argent fictif du compte démo" checked={a.autopilot} disabled={set.isPending} onChange={(v) => set.mutate({ autopilot: v })} />}
         </Section>
-        {!live && <Section title="Vers l'argent réel"><Verrous items={d.gates.live} /></Section>}
+        {!live && d.owner && <Section title="Vers l'argent réel"><Verrous items={d.gates?.live ?? []} /></Section>}
+        {!d.owner && <Section title="Et l'argent réel ?"><p className="max-w-prose py-3 text-[14px] text-brume">Ce site ne passe jamais d'ordre avec votre argent réel : ce serait un service d'investissement réglementé. Si vous décidez d'investir pour de vrai, c'est vous qui passez vos ordres, dans l'application de votre courtier, sous votre propre responsabilité.</p></Section>}
         <Section title="Réglages"><button type="button" className="filet flex min-h-13 w-full items-center justify-between border-b" onClick={() => setCap(String(a.cap_eur))}><span>Somme confiée au maximum</span><span className="chiffre text-perle">{eur(a.cap_eur)}</span></button><button type="button" className="filet min-h-13 w-full border-b text-left text-corail" onClick={() => setGone(true)}>Retirer ce compte et effacer ses clés</button></Section>
       </div></div>
       {buy && <Achat mode={a.mode} onClose={() => setBuy(false)} />}
