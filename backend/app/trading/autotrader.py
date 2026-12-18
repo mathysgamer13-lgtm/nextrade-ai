@@ -10,6 +10,7 @@ from ..app_settings import load
 from ..brain.experience import resting, size_factor
 from ..data.service import group_of
 from . import judgment
+from ..data import news
 from ..brain.market import Result
 from ..brain.strategies import STRATEGIES
 from ..data.base import DataError
@@ -141,6 +142,11 @@ def run_entries(broker: Broker, results: list[Result]) -> list[str]:
                 continue
             rest = resting(s, r.symbol, r.market)
             val = valuate(s)
+        with session_scope() as s:
+            press = news.mood(s, r.symbol)
+        if press["count"] >= 2 and press["score"] <= -0.35:
+            skips.add(r, "Mauvaises nouvelles", f"« {press['top']['title'][:120]} » ({press['top']['source']})")
+            continue
         if rest:
             skips.add(r, "Actif en pause", f"{rest[1]} perte{'s' if rest[1] > 1 else ''} de suite, réexaminé après le {rest[0]:%d/%m à %H:%M} UTC")
             continue
@@ -180,6 +186,7 @@ def run_entries(broker: Broker, results: list[Result]) -> list[str]:
         try:
             broker.execute(Order(r.symbol, "buy", oid, "auto", amount_eur=amount, stop_loss=stop, take_profit=take, strategy=r.best, regime=r.regime,
                                  score=r.score, reason=f"{STRATEGIES[r.best].name}, score {r.score:.0f}/100" + ("" if r.proven else ", taille réduite faute de recul")
+                                 + (", actualités favorables" if press["count"] >= 2 and press["score"] >= 0.35 else "")
                                  + (", montant relevé par l'expérience" if factor > 1.05 else ", montant réduit par l'expérience" if factor < 0.95 else "")))
             out.append(r.symbol)
         except (OrderError, DataError) as e:

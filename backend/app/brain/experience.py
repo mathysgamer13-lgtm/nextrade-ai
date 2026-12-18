@@ -108,9 +108,18 @@ def record(s: Session, *, symbol: str, market: str, strategy: str, regime: str, 
 
 # --- Pause sur un actif qui fait perdre --------------------------------------------
 def resting(s: Session, symbol: str, market: str) -> tuple[datetime, int] | None:
-    """Jusqu'à quand l'actif est laissé de côté, et nombre de pertes de suite. La durée double à chaque nouvelle perte."""
-    losses, last = 0, None
-    for won, at in s.execute(select(Lesson.won, Lesson.at).where(Lesson.symbol == symbol).order_by(Lesson.at.desc()).limit(6)):
+    """Jusqu'à quand l'actif est laissé de côté, et nombre de pertes de suite. La durée double à chaque nouvelle perte.
+    Les ventes de tous les comptes comptent : une erreur faite pour l'un sert de leçon à tous. Une même vente faite par plusieurs comptes ne compte qu'une fois."""
+    losses, last, seen = 0, None, set()
+    with acting(EVERYONE):
+        rows = list(s.execute(select(Lesson.won, Lesson.at, Lesson.entry_price).where(Lesson.symbol == symbol).order_by(Lesson.at.desc()).limit(30)))
+    for won, at, entry in rows:
+        key = (round(entry or 0, 8), at.replace(minute=0, second=0, microsecond=0))
+        if key in seen:
+            continue
+        seen.add(key)
+        if len(seen) > 6:
+            break
         if won:
             break
         losses, last = losses + 1, last or at
@@ -287,7 +296,10 @@ def overview(s: Session) -> dict:
             x = st.get((key, "all"))
             out.append({"strategy": key, "name": meta.name, "grp": grp, "group_name": GROUPS[grp]} | (asdict(x) if x else {"n": 0, "days": 0, "mean": None, "wins": None, "t": None, "adj": 0, "paused": False}))
     n = dict(s.execute(select(Experience.source, func.count()).group_by(Experience.source)).all())
-    return {"strategies": out, "signals": n.get("signal", 0), "trades": n.get("trade", 0)}
+    with acting(EVERYONE):
+        people = s.scalar(select(func.count(func.distinct(Lesson.user_id)))) or 0
+        shared = s.scalar(select(func.count()).select_from(Lesson)) or 0
+    return {"strategies": out, "signals": n.get("signal", 0), "trades": n.get("trade", 0), "accounts": people, "all_lessons": shared}
 
 
 def clean(s: Session) -> None:

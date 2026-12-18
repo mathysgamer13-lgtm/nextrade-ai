@@ -142,7 +142,7 @@ def test_montants_et_actifs_bien_associes(seeded, text, cards):
     assert t.said and m == Mandate() and len(a.markets) == 5
 
 
-@pytest.mark.parametrize("text,prefer", [("investis dans Nvidia et Microsoft", ["NVDA", "MSFT"]), ("mise sur le luxe", ["MC.PA"]), ("mets tout sur le bitcoin", ["BTCUSDT"]),
+@pytest.mark.parametrize("text,prefer", [("investis dans Nvidia et Microsoft", ["NVDA", "MSFT"]), ("mise sur le luxe", ["MC.PA", "RMS.PA", "KER.PA"]), ("mets tout sur le bitcoin", ["BTCUSDT"]),
                                          ("j'aimerais que tu investisses dans des entreprises françaises", ["MC.PA", "TTE.PA", "AIR.PA", "SAN.PA", "SU.PA"])])
 def test_plusieurs_actifs_et_themes(seeded, text, prefer):
     t, m, *_ = ask(seeded, text)
@@ -200,7 +200,7 @@ def test_modele_de_langage(seeded, monkeypatch):
             {"type": "markets", "market": "forex", "how": "no"}, {"type": "buy", "asset": "apple", "eur": 50}, {"type": "ask", "topic": "learned"}, {"type": "risk", "level": "Prudent"}]
     monkeypatch.setattr(llm, "translate", lambda text, ctx: plan)
     t, m, a, r = ask(seeded, "n'importe quelle phrase")
-    assert m.take_gain == 0.1 and m.goal_eur == pytest.approx(9000) and m.prefer == ["MC.PA"] and m.avoid == ["BTCUSDT"] and "forex" not in a.markets and a.min_score == 60
+    assert m.take_gain == 0.1 and m.goal_eur == pytest.approx(9000) and m.prefer == ["MC.PA", "RMS.PA", "KER.PA"] and m.avoid == ["BTCUSDT"] and "forex" not in a.markets and a.min_score == 60
     assert [(c["symbol"], c["amount_eur"]) for c in t.cards] == [("AAPL", 50)] and t.undo
     with session_scope() as s:
         assert s.scalar(select(func.count()).select_from(Trade)) == 0  # le modèle ne passe aucun ordre

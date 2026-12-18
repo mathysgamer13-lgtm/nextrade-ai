@@ -19,6 +19,7 @@ from sqlalchemy import select
 
 from ..app_settings import load
 from ..brain.market import latest_analyses
+from ..data import news
 from ..db import session_scope, utcnow
 from ..events import emit
 from ..models import Asset, Position, Trade
@@ -91,6 +92,13 @@ def manage(broker: Broker) -> list[str]:
         if not young(p) and a.verdict == "avoid" and a.score < 25 and a.regime in ("bear", "stress"):
             why = f"La situation a changé : tendance {'baissière' if a.regime == 'bear' else 'très agitée'}, score {a.score:.0f}/100. Je sors {'avec un gain' if i['pnl'] > 0 else 'avant que la perte grossisse'} ({pct(i['pnl_pct'])})."
             if _sell(broker, p.symbol, f"auto:judge:{p.id}", why):
+                out.append(p.symbol)
+            continue
+        # 1 bis. Mauvaises nouvelles sur une position déjà en perte : inutile d'attendre le stop.
+        with session_scope() as s:
+            press = news.mood(s, p.symbol, 24)
+        if not young(p) and i["pnl"] < 0 and press["count"] >= 2 and press["score"] <= -0.5:
+            if _sell(broker, p.symbol, f"auto:news:{p.id}", f"Mauvaises nouvelles : « {press['top']['title'][:110]} » ({press['top']['source']}). Je sors à {pct(i['pnl_pct'])} plutôt que d'attendre le stop."):
                 out.append(p.symbol)
             continue
         # 2. Gros gain et mouvement qui s'essouffle : la moitié est encaissée, le reste continue.

@@ -42,6 +42,10 @@ function Detail({ a }: { a: AssetDetail }) {
         </Section>
         <div>
           <Section title="Fiche"><Stats><Stat label="Devise">{a.currency}</Stat><Stat label="Volume quotidien">{big(a.turnover_eur)}</Stat><Stat label="1 unité en euros">{quote && a.fx ? price(quote.price * a.fx, "EUR") : "n. d."}</Stat></Stats><p className="text-[13px] text-brume">Découvert par : {a.source}</p></Section>
+          <Section title="Ce que disent les actualités">{a.news?.length ? <>
+            <p className="pb-2 pt-3 text-[14px] text-brume">L'IA lit les titres de plusieurs sites chaque heure pour ce qu'elle détient ou pourrait acheter. Humeur sur 48 h : <span className={tone(a.news_mood?.score)}>{(a.news_mood?.score ?? 0) >= 0.2 ? "plutôt bonne" : (a.news_mood?.score ?? 0) <= -0.2 ? "plutôt mauvaise" : "partagée"}</span>.</p>
+            {a.news.map((n) => <a key={n.url} href={n.url} target="_blank" rel="noopener noreferrer" className="filet flex gap-3 border-b py-3"><span aria-hidden className={cx("mt-2 size-2 shrink-0 rounded-full", n.sentiment >= 0.2 ? "bg-emeraude" : n.sentiment <= -0.2 ? "bg-corail" : "bg-ligne")} /><span className="min-w-0"><span className="block">{n.title}</span><span className="text-[13px] text-brume">{n.source}, {ago(n.at)}</span></span></a>)}
+          </> : <Empty>Pas encore d'actualité lue pour cet actif. L'IA se renseigne d'abord sur ses positions et ses meilleures pistes.</Empty>}</Section>
           <Section title="Vos transactions">{a.trades.length ? a.trades.map((t) => <TradeRow key={t.id} t={t} />) : <Empty>Aucune transaction sur cet actif.</Empty>}</Section>
         </div>
       </div>

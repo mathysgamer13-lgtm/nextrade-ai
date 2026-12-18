@@ -562,7 +562,14 @@ class Dialogue:
             return f"Je n'ai pas encore analysé {a.name}. Ouvrez sa fiche et touchez « Analyser maintenant », ou dites-moi de le privilégier."
         word = {"buy": "je suis à l'achat", "watch": "je surveille, sans acheter", "avoid": "je reste à l'écart"}[an.verdict]
         best = STRATEGIES[an.best_strategy].name if an.best_strategy in STRATEGIES else None
-        return f"{a.name} : {an.score:.0f}/100, {word}. {an.components[0]['detail']}." + (f" Stratégie concernée : {best}." if best else "") + " C'est un avis calculé, pas un conseil."
+        with session_scope() as s:
+            from ..data import news
+            press = news.mood(s, a.symbol)
+        txt = f"{a.name} : {an.score:.0f}/100, {word}. {an.components[0]['detail']}." + (f" Stratégie concernée : {best}." if best else "")
+        if press["count"]:
+            feel = "plutôt bonnes" if press["score"] >= 0.2 else "plutôt mauvaises" if press["score"] <= -0.2 else "partagées"
+            txt += f" Actualités {feel} ({press['count']} titres en 48 h), par exemple « {press['top']['title'][:110]} » ({press['top']['source']})."
+        return txt + " C'est un avis calculé, pas un conseil."
 
 
 def restore(undo: dict) -> None:

@@ -40,3 +40,9 @@ Elle n'attend pas un pourcentage fixé à l'avance. À chaque passage, elle juge
 - chaque soir, elle envoie un bilan de sa journée.
 
 Les seuils sont calculés d'après la volatilité habituelle de chaque actif. La consigne « encaisse à 10 % » reste possible, mais n'est plus nécessaire.
+
+## Ce que l'IA lit et d'où elle apprend
+
+- **Actualités :** chaque heure, elle lit les titres de Yahoo Finance, Google Actualités, CoinDesk et Cointelegraph pour ses positions et ses meilleures pistes. Deux mauvaises nouvelles récentes retiennent un achat ; sur une position déjà en perte, elles la font sortir avant le stop. Elle ne garde que les titres et les liens, jamais les articles.
+- **Tous les comptes :** ce qu'un signal a vraiment rapporté est mis en commun, et un actif qui a fait perdre plusieurs fois, sur n'importe quel compte, est mis de côté pour tous. Les leçons détaillées et les montants restent privés.
+- **Bourses du monde :** Tokyo et Hong Kong la nuit, Paris, Londres et Francfort de 9 h à 17 h 30, New York de 15 h 30 à 22 h, cryptos tout le temps, heure de Paris.

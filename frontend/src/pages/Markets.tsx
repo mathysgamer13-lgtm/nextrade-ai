@@ -1,3 +1,4 @@
+import { Bourses } from "../ui/Bourses";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Search } from "lucide-react";
 import { useState } from "react";
@@ -18,6 +19,7 @@ export default function Markets() {
   const q = useQuery({ queryKey: ["assets", qs], queryFn: () => api<{ items: Asset[]; total: number }>("/assets?" + qs), placeholderData: keepPreviousData, refetchInterval: 45_000 });
   return (
     <Page title="Marchés" scene={<Maree items={(q.data?.items ?? []).filter((a) => a.quote?.change != null).slice(0, 48).map((a) => ({ s: a.symbol, v: a.quote!.change! }))} />} aside={<Link to="/recherche" aria-label="Rechercher un actif" className="-mr-2 grid size-11 place-items-center text-perle"><Search size={22} /></Link>}>
+      <Bourses />
       <Segmented<Tab> label="Marché" value={tab} onChange={(v) => go("marche", v)} options={[["all", "Tous"], ["fav", "Favoris"], ...(Object.entries(MARKETS) as [Tab, string][])]} />
       <Segmented label="Classement" value={sort} onChange={(v) => go("tri", v)} options={[["turnover", "Volume"], ["score", "Score IA"], ["change", "Hausses"], ["loss", "Baisses"], ["name", "Nom"]]} />
       <div className="mt-2"><Query q={q} rows={9}>{(d) => d.items.length ? <div key={sort + tab} className="cascade">

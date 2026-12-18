@@ -32,6 +32,29 @@ STOCKS = {
     "NESN.SW": ("Nestlé", "CHF"), "NOVN.SW": ("Novartis", "CHF"), "SHEL.L": ("Shell", "GBp"), "AZN.L": ("AstraZeneca", "GBp"),
     "7203.T": ("Toyota", "JPY"), "6758.T": ("Sony", "JPY"), "0700.HK": ("Tencent", "HKD"), "005930.KS": ("Samsung Electronics", "KRW"),
 }
+# Bourses du monde : avec Tokyo la nuit, l'Europe le matin et New York l'après-midi, un marché est presque toujours ouvert.
+STOCKS |= {
+    # CAC 40 (Euronext Paris, 9 h à 17 h 30, heure de Paris)
+    "AC.PA": ("Accor", "EUR"), "AI.PA": ("Air Liquide", "EUR"), "MT.AS": ("ArcelorMittal", "EUR"), "CS.PA": ("AXA", "EUR"), "BNP.PA": ("BNP Paribas", "EUR"),
+    "EN.PA": ("Bouygues", "EUR"), "CAP.PA": ("Capgemini", "EUR"), "CA.PA": ("Carrefour", "EUR"), "ACA.PA": ("Crédit Agricole", "EUR"), "BN.PA": ("Danone", "EUR"),
+    "DSY.PA": ("Dassault Systèmes", "EUR"), "EDEN.PA": ("Edenred", "EUR"), "ENGI.PA": ("Engie", "EUR"), "EL.PA": ("EssilorLuxottica", "EUR"), "ERF.PA": ("Eurofins Scientific", "EUR"),
+    "RMS.PA": ("Hermès", "EUR"), "KER.PA": ("Kering", "EUR"), "OR.PA": ("L'Oréal", "EUR"), "LR.PA": ("Legrand", "EUR"), "ML.PA": ("Michelin", "EUR"),
+    "ORA.PA": ("Orange", "EUR"), "RI.PA": ("Pernod Ricard", "EUR"), "PUB.PA": ("Publicis", "EUR"), "RNO.PA": ("Renault", "EUR"), "SAF.PA": ("Safran", "EUR"),
+    "SGO.PA": ("Saint-Gobain", "EUR"), "GLE.PA": ("Société Générale", "EUR"), "STLAP.PA": ("Stellantis", "EUR"), "STMPA.PA": ("STMicroelectronics", "EUR"),
+    "TEP.PA": ("Teleperformance", "EUR"), "HO.PA": ("Thales", "EUR"), "URW.PA": ("Unibail-Rodamco-Westfield", "EUR"), "VIE.PA": ("Veolia", "EUR"),
+    "DG.PA": ("Vinci", "EUR"), "VIV.PA": ("Vivendi", "EUR"),
+    # Autres grandes valeurs européennes
+    "ALV.DE": ("Allianz", "EUR"), "BAS.DE": ("BASF", "EUR"), "BAYN.DE": ("Bayer", "EUR"), "BMW.DE": ("BMW", "EUR"), "DTE.DE": ("Deutsche Telekom", "EUR"),
+    "MBG.DE": ("Mercedes-Benz", "EUR"), "RHM.DE": ("Rheinmetall", "EUR"), "IFX.DE": ("Infineon", "EUR"), "ADS.DE": ("Adidas", "EUR"), "VOW3.DE": ("Volkswagen", "EUR"),
+    "ADYEN.AS": ("Adyen", "EUR"), "INGA.AS": ("ING", "EUR"), "SAN.MC": ("Banco Santander", "EUR"), "ITX.MC": ("Inditex", "EUR"), "IBE.MC": ("Iberdrola", "EUR"),
+    "ENEL.MI": ("Enel", "EUR"), "RACE.MI": ("Ferrari", "EUR"), "ROG.SW": ("Roche", "CHF"), "UBSG.SW": ("UBS", "CHF"),
+    "HSBA.L": ("HSBC", "GBp"), "ULVR.L": ("Unilever", "GBp"), "BP.L": ("BP", "GBp"), "RR.L": ("Rolls-Royce", "GBp"),
+    # Asie et Océanie (la nuit, heure de Paris)
+    "9984.T": ("SoftBank Group", "JPY"), "6861.T": ("Keyence", "JPY"), "8306.T": ("Mitsubishi UFJ", "JPY"), "6501.T": ("Hitachi", "JPY"), "7974.T": ("Nintendo", "JPY"),
+    "9988.HK": ("Alibaba", "HKD"), "1299.HK": ("AIA Group", "HKD"), "2330.TW": ("TSMC", "TWD"), "BHP.AX": ("BHP", "AUD"), "CBA.AX": ("Commonwealth Bank", "AUD"),
+    "RELIANCE.NS": ("Reliance Industries", "INR"),
+}
+
 ETFS = {
     "SPY": ("SPDR S&P 500", "USD"), "QQQ": ("Invesco QQQ (Nasdaq 100)", "USD"), "VT": ("Vanguard Total World", "USD"),
     "IWM": ("iShares Russell 2000", "USD"), "EEM": ("iShares MSCI Emerging Markets", "USD"), "TLT": ("iShares 20+ Year Treasury", "USD"),

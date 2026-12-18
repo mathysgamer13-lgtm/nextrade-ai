@@ -9,7 +9,7 @@ import { Balance } from "../ui/scenes";
 
 interface Strat { strategy: string; name: string; grp: string; group_name: string; n: number; days: number; mean: number | null; wins: number | null; adj: number; paused: boolean }
 interface Lesson { id: number; at: string; symbol: string; strategy_name: string; won: boolean; pnl_eur: number; ret: number; best: number | null; worst: number | null; hours: number; title: string; detail: string; action: string; after: number | null; pending: boolean }
-interface Data { experience: { strategies: Strat[]; signals: number; trades: number }; causes: { tag: string; label: string; won: boolean; count: number; pnl: number }[]; items: Lesson[] }
+interface Data { experience: { strategies: Strat[]; signals: number; trades: number; accounts?: number; all_lessons?: number }; causes: { tag: string; label: string; won: boolean; count: number; pnl: number }[]; items: Lesson[] }
 
 export default function Lecons() {
   const q = useQuery({ queryKey: ["lessons"], queryFn: () => api<Data>("/lessons?limit=60"), refetchInterval: 120_000 });
@@ -21,7 +21,7 @@ export default function Lecons() {
         const rows = d.experience.strategies.filter((x) => x.grp === grp), items = d.items.filter((x) => only === "all" || x.won === (only === "won")), top = Math.max(1, ...d.causes.map((c) => c.count));
         return <div className="lg:grid lg:grid-cols-2 lg:gap-12"><div>
           <Section title="Confiance dans ses stratégies">
-            <p className="max-w-prose py-3 text-[14px] text-brume">Chaque signal est suivi jusqu'à son résultat, même s'il n'a pas été acheté. {d.experience.signals + d.experience.trades ? `${num(d.experience.signals + d.experience.trades, 0)} résultats connus, dont ${num(d.experience.trades, 0)} achats réels.` : "Les premiers résultats arrivent deux jours après les premiers signaux crypto, deux semaines après pour les actions."}</p>
+            <p className="max-w-prose py-3 text-[14px] text-brume">Chaque signal est suivi jusqu'à son résultat, même s'il n'a pas été acheté. {d.experience.signals + d.experience.trades ? `${num(d.experience.signals + d.experience.trades, 0)} résultats connus, dont ${num(d.experience.trades, 0)} achats réels${(d.experience.accounts ?? 0) > 1 ? `, venant de ${d.experience.accounts} comptes : ce que l'IA apprend avec l'un sert à tous` : ""}.` : "Les premiers résultats arrivent deux jours après les premiers signaux crypto, deux semaines après pour les actions."}</p>
             <Segmented label="Marché" value={grp} onChange={setGrp} options={[["crypto", "Crypto"], ["classic", "Actions, ETF, devises"]]} />
             <ul className="mt-2">{rows.map((x) => <li key={x.strategy} className="filet border-b py-3">
               <div className="flex items-baseline justify-between gap-3"><span>{x.name}</span><span className={cx("chiffre", x.paused ? "text-corail" : x.n ? tone(Math.round(x.adj * 1000)) : "text-brume")}>{x.paused ? "En pause" : x.n ? `${x.adj >= 0 ? "+" : "−"}${num(Math.abs(x.adj * 100), 1)} pts` : "Pas de recul"}</span></div>

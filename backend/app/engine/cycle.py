@@ -97,7 +97,7 @@ def _run_cycle(trigger: str, md: MarketData | None, owner: str | None, time_budg
     status, error = "ok", ""
     steps: list[tuple[str, Callable]] = [
         ("universe", lambda: _universe(md)), ("positions", lambda: _positions(md)), ("predictions", lambda: _resolve(md)),
-        ("scan", lambda: _scan_and_trade(md, owner, deadline)), ("broker", lambda: _broker(md)), ("lessons", lambda: _lessons(md)), ("snapshot", _snapshot), ("maintenance", _maintenance)]
+        ("scan", lambda: _scan_and_trade(md, owner, deadline)), ("news", lambda: _news(deadline)), ("broker", lambda: _broker(md)), ("lessons", lambda: _lessons(md)), ("snapshot", _snapshot), ("maintenance", _maintenance)]
     for name, fn in steps:
         try:
             stats[name] = fn()
@@ -146,6 +146,19 @@ def _positions(md: MarketData) -> dict:
     return mine | {"accounts": len(res), "account_errors": errors}
 
 
+def _news(deadline: float) -> dict:
+    """L'IA se renseigne sur ce qu'elle détient et sur ce qu'elle pourrait acheter. Chaque actif est relu au plus une fois par heure."""
+    from ..data import news
+    if get_settings().environment == "test":
+        return {"skipped": "essais"}
+    if time.monotonic() > deadline - 30:
+        return {"skipped": "plus de temps"}
+    with acting(EVERYONE), session_scope() as s:
+        held = list(dict.fromkeys(s.scalars(select(Position.symbol))))
+        hot = [a.symbol for a in opportunities(s, 12) if a.verdict != "avoid" and a.market != "index"]
+    return {"read": news.refresh(list(dict.fromkeys(held + hot)), limit=5)}
+
+
 def _broker(md: MarketData) -> dict:
     """Reproduit chez le courtier du propriétaire les décisions virtuelles de l'IA, s'il en a relié un."""
     from ..courtier.desk import mirror
@@ -162,8 +175,10 @@ def _universe(md: MarketData) -> dict:
     with session_scope() as s:
         n = s.scalar(select(func.count()).select_from(Asset)) or 0
     out = {}
-    if n < 50:
+    if n < 50 or due("seeds", timedelta(days=1)):
+        # Ajoute chaque jour les actifs de référence qui manquent encore, par exemple après l'ajout d'une bourse.
         out["seeded"] = seed(md)
+        done("seeds", f"{out['seeded']} ajoutés")
     if due("universe", timedelta(hours=1)):
         # Quelques listes par heure : l'univers complet est parcouru en une dizaine d'heures sans brusquer Yahoo.
         r = discover(md, yahoo_steps=4)
@@ -219,24 +234,24 @@ def _round_trip(s, symbol: str) -> float:
     return 2 * (fee.rate + fee.slippage)
 
 
-EUROPE = (".PA", ".AS", ".DE", ".L", ".SW", ".MI", ".MC", ".BR", ".ST", ".CO", ".HE", ".OL", ".VI", ".LS", ".IR", ".F")
-ASIA = (".T", ".HK", ".SS", ".SZ", ".KS", ".KQ", ".TW", ".AX", ".NS", ".BO", ".SI", ".NZ")
+# Fuseau et horaires de chaque bourse, heure locale : les changements d'heure sont ainsi pris en compte.
+SESSIONS = [((".PA", ".AS", ".BR", ".LS", ".MC", ".MI", ".DE", ".F", ".SW", ".VI", ".ST", ".CO", ".HE", ".OL", ".IR"), "Europe/Paris", (9, 0), (17, 35)),
+            ((".L",), "Europe/London", (8, 0), (16, 35)), ((".T",), "Asia/Tokyo", (9, 0), (15, 30)), ((".HK",), "Asia/Hong_Kong", (9, 30), (16, 10)),
+            ((".TW",), "Asia/Taipei", (9, 0), (13, 30)), ((".KS", ".KQ"), "Asia/Seoul", (9, 0), (15, 30)), ((".AX",), "Australia/Sydney", (10, 0), (16, 10)),
+            ((".NS", ".BO"), "Asia/Kolkata", (9, 15), (15, 30)), ((".SS", ".SZ"), "Asia/Shanghai", (9, 30), (15, 0)), ((".TO",), "America/Toronto", (9, 30), (16, 5))]
+NEW_YORK = ("America/New_York", (9, 30), (16, 5))
 
 
 def open_now(symbol: str, market: str, now: datetime) -> bool:
-    """Bourse probablement ouverte. Approximatif (heures d'été et jours fériés ignorés) : il ne sert qu'à ne pas gaspiller d'analyses."""
+    """Bourse ouverte, d'après l'heure locale de la place (jours fériés ignorés : ils coûtent seulement quelques analyses inutiles)."""
+    from zoneinfo import ZoneInfo
     if market == "crypto":
         return True
-    if now.weekday() >= 5:
-        return False
     if market in ("forex", "commodity", "index") or symbol.endswith(("=X", "=F")) or symbol.startswith("^"):
-        return True
-    m = now.hour * 60 + now.minute
-    if symbol.endswith(EUROPE):
-        return 7 * 60 <= m <= 16 * 60 + 40
-    if symbol.endswith(ASIA):
-        return m <= 8 * 60 + 30
-    return 13 * 60 + 30 <= m <= 21 * 60 + 5  # New York et Toronto
+        return now.weekday() < 5  # quasiment 24 heures sur 24 en semaine
+    tz, start, end = next(((z, a, b) for suf, z, a, b in SESSIONS if symbol.endswith(suf)), NEW_YORK)
+    t = now.astimezone(ZoneInfo(tz))
+    return t.weekday() < 5 and start <= (t.hour, t.minute) <= end
 
 
 def _pick(budget: int) -> list[Asset]:
@@ -400,6 +415,8 @@ def _maintenance() -> dict:
         s.execute(delete(Decision).where(Decision.outcome == "skipped", Decision.at < now - timedelta(days=14)))
         s.execute(delete(Prediction).where(Prediction.source.startswith("signal:"), Prediction.resolved_at < now - timedelta(days=7)))
         experience.clean(s)
+        from ..data import news
+        news.clean(s)
         s.execute(delete(ChatMessage).where(ChatMessage.at < now - timedelta(days=120)))
         # Base gratuite limitée à 500 Mo : les transactions et les versions sont conservées, le reste est borné.
         for model, col, days in ((Analysis, Analysis.created_at, 30), (Decision, Decision.at, 365), (Notification, Notification.at, 60), (EngineRun, EngineRun.started_at, 21),

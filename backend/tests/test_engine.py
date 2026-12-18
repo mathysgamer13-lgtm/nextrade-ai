@@ -305,6 +305,7 @@ def test_heures_d_ouverture():
     jeudi = lambda h, m=0: datetime(2026, 12, 17, h, m, tzinfo=UTC)  # noqa: E731
     assert open_now("BTCUSDT", "crypto", datetime(2026, 12, 19, 3, tzinfo=UTC))  # samedi, nuit
     assert not open_now("NVDA", "stock", jeudi(13, 28)) and open_now("NVDA", "stock", jeudi(15)) and not open_now("NVDA", "stock", jeudi(22))
-    assert open_now("MC.PA", "stock", jeudi(9)) and not open_now("MC.PA", "stock", jeudi(18))
+    assert open_now("MC.PA", "stock", jeudi(9)) and not open_now("MC.PA", "stock", jeudi(17)) and not open_now("MC.PA", "stock", jeudi(7, 30))
     assert open_now("7203.T", "stock", jeudi(3)) and not open_now("7203.T", "stock", jeudi(12))
+    assert open_now("NVDA", "stock", datetime(2026, 7, 16, 13, 45, tzinfo=UTC)) and not open_now("NVDA", "stock", datetime(2026, 12, 17, 14, 15, tzinfo=UTC))  # heure d'été
     assert not open_now("EURUSD=X", "forex", datetime(2026, 12, 19, 12, tzinfo=UTC)) and open_now("GC=F", "commodity", jeudi(23))

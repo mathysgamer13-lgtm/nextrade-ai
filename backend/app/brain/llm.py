@@ -51,3 +51,19 @@ def translate(text: str, context: str) -> list[dict]:
     if not isinstance(acts, list) or not acts or not all(isinstance(a, dict) and a.get("type") in KINDS for a in acts):
         raise ValueError("réponse hors vocabulaire")
     return acts[:8]
+
+
+def rate_news(name: str, titles: list[str]) -> list[float]:
+    """Note chaque titre de -1 (très mauvais pour le cours) à +1 (très bon). Lève une exception en cas de doute."""
+    cfg = get_settings()
+    numbered = "\n".join(f"{i + 1}. {t}" for i, t in enumerate(titles))
+    r = httpx.post(cfg.llm_base_url.rstrip("/") + "/chat/completions", timeout=15, headers={"Authorization": f"Bearer {cfg.llm_api_key}"}, json={
+        "model": cfg.llm_model, "temperature": 0, "max_tokens": 300, "response_format": {"type": "json_object"},
+        "messages": [{"role": "system", "content": f"Pour chaque titre d'actualité, estime son effet probable sur le cours de « {name} » : nombre de -1 (très défavorable) à 1 (très favorable), "
+                      "0 si le titre ne concerne pas vraiment cet actif ou est neutre. Réponds uniquement {\"scores\": [...]}, un nombre par titre, dans l'ordre."},
+                     {"role": "user", "content": numbered}]})
+    r.raise_for_status()
+    xs = json.loads(r.json()["choices"][0]["message"]["content"])["scores"]
+    if len(xs) != len(titles):
+        raise ValueError("nombre de notes inattendu")
+    return [max(-1.0, min(1.0, float(x))) for x in xs]

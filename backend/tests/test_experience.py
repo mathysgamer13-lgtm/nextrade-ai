@@ -63,7 +63,7 @@ def test_bilan_apres_une_perte_puis_pause(seeded):
         until, n = xp.resting(s, "BTCUSDT", "crypto")
         assert n == 1 and timedelta(hours=23) < until - utcnow() <= timedelta(hours=24) and xp.resting(s, "ETHUSDT", "crypto") is None
     with acting(2), session_scope() as s:
-        assert s.scalar(select(Lesson)) is None and xp.resting(s, "BTCUSDT", "crypto") is None  # la pause est propre à chaque compte
+        assert s.scalar(select(Lesson)) is None and xp.resting(s, "BTCUSDT", "crypto")[1] == 1  # la leçon reste privée, mais la pause sert à tous les comptes
         assert s.scalar(select(func.count()).select_from(Experience)) == 1  # l'expérience est commune
 
 

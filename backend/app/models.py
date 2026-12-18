@@ -54,6 +54,21 @@ class PlanGift(Base):
     created_at: Ts = ts()
 
 
+class NewsItem(Base):
+    """Titre d'actualité lu par l'IA. Commun à tous : seuls le titre, la source et le lien sont gardés."""
+
+    __tablename__ = "news_items"
+    __table_args__ = (UniqueConstraint("symbol", "url", name="uq_news_symbol_url"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    symbol: Mapped[str] = mapped_column(String(32), index=True)
+    title: Mapped[str] = mapped_column(String(300))
+    url: Mapped[str] = mapped_column(String(600))
+    source: Mapped[str] = mapped_column(String(80), default="")
+    published_at: Ts = ts(index=True)
+    sentiment: Mapped[float] = mapped_column(Float, default=0.0)  # de -1 (très mauvaise nouvelle) à +1
+    fetched_at: Ts = ts()
+
+
 class Invitation(Base):
     """Adresses autorisées à créer un compte avec Google."""
 

@@ -93,7 +93,8 @@ def asset(symbol: str):
             fx = md.fx_to_eur(a.currency)
         except DataError as e:
             error = error or str(e)
-        return v | {"full_analysis": analysis_view(an) if an else None, "provider_error": error, "fx": fx,
+        from ..data import news
+        return v | {"news": news.latest(s, symbol), "news_mood": news.mood(s, symbol), "full_analysis": analysis_view(an) if an else None, "provider_error": error, "fx": fx,
                     "position": {"qty": p.qty, "avg_price": p.avg_price, "managed_by": p.managed_by, "stop_loss": p.stop_loss, "take_profit": p.take_profit} if p else None,
                     "trades": [trade_view(t, a.name) for t in s.scalars(select(Trade).where(Trade.symbol == symbol).order_by(Trade.id.desc()).limit(50))]}
 

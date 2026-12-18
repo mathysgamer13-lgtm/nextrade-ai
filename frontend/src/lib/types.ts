@@ -18,7 +18,9 @@ export interface Trade {
   slippage_eur: number; realized_pnl_eur: number | null; realized_pct: number | null; origin: Origin; managed_by: "manual" | "auto"; strategy: string; regime: string; score: number | null; reason: string; quote_provider: string; quote_as_of: string | null;
 }
 export type Origin = "manual" | "auto" | "stop_loss" | "take_profit";
+export interface News { title: string; source: string; url: string; at: string; sentiment: number }
 export interface AssetDetail extends Asset {
+  news?: News[]; news_mood?: { score: number; count: number };
   full_analysis: Analysis | null; provider_error: string | null; fx: number | null; trades: Trade[];
   position: { qty: number; avg_price: number; managed_by: string; stop_loss: number | null; take_profit: number | null } | null;
 }
