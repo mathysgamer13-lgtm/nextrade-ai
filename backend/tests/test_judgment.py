@@ -75,12 +75,14 @@ def test_encaisse_la_moitie_et_releve_le_stop(seeded):
 
 def test_stop_suiveur(seeded):
     entry, _ = bought(seeded)
+    with session_scope() as s:
+        s.scalar(select(Position)).take_profit = entry * 1.3  # ancien objectif fixe
     atr = entry * 0.02
     analyse("BTCUSDT", score=70, verdict="buy", atr=atr, rsi=60, hist=1)
     move("BTCUSDT", entry + 1.2 * atr)
     judgment.manage(Broker(seeded))
     with session_scope() as s:
-        assert s.scalar(select(Position)).stop_loss == pytest.approx(entry * 1.004)
+        assert s.scalar(select(Position)).stop_loss == pytest.approx(entry * 1.004) and s.scalar(select(Position)).take_profit is None
     move("BTCUSDT", entry + 4 * atr)
     judgment.manage(Broker(seeded))
     with session_scope() as s:

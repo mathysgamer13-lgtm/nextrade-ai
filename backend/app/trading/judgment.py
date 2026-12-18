@@ -78,6 +78,11 @@ def manage(broker: Broker) -> list[str]:
         atr, ind = float(a.indicators.get("atr") or 0), a.indicators
         if atr <= 0:
             continue
+        if p.take_profit is not None:
+            # Position prise avant la gestion au jugement : son objectif fixe laisse la place à l'encaissement partiel et au stop suiveur.
+            with session_scope() as s:
+                if row := s.get(Position, p.id):
+                    row.take_profit = None
         name, price = names.get(p.symbol, p.symbol), i["price"]
         gain = (price - p.avg_price) / atr  # en nombre de volatilités habituelles
         age = utcnow() - p.opened_at
