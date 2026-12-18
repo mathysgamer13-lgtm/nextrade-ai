@@ -167,6 +167,10 @@ def test_la_phrase_de_mathys(seeded):
     assert m.take_gain == 0.1 and m.goal_eur == pytest.approx(9000) and len(t.said) == 2, t.said
     assert ask(seeded, "encaisse tes bénéfices à 15 %")[1].take_gain == 0.15
     assert ask(seeded, "arrête de vendre au premier bénéfice, oublie l'encaissement")[1].take_gain is None
+    ask(seeded, "encaisse tes bénéfices à 15 %")
+    t, m, *_ = ask(seeded, "Oublie l'encaissement automatique des bénéfices à 10 %, décide toi-même quand vendre")
+    assert m.take_gain is None and m.goal_eur and "pourcentage" in t.said[0]
+    assert ask(seeded, "Oublie l'encaissement des bénéfices")[1].take_gain is None
     assert "déjà" in ask(seeded, "arrête-toi quand le portefeuille vaut 500 €")[0].said[0]
 
 

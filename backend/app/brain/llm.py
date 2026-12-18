@@ -30,7 +30,7 @@ Actions permises (n'invente aucun autre type ni champ) :
 - {"type":"ai","on":true|false} : reprendre ou suspendre toute l'activité de l'IA.
 - {"type":"buy","asset":"nom","eur":N} : acheter maintenant un montant en euros. Sans montant en euros, utilise prefer.
 - {"type":"sell","asset":"nom ou all","fraction":0.25|0.5|1}.
-- {"type":"forget","what":"goal|reserve|max_order|take_gain|all|asset","asset":"nom"}.
+- {"type":"forget","what":"goal|reserve|max_order|take_gain|all|asset","asset":"nom"} take_gain = la vente automatique à un pourcentage de bénéfice (« oublie l'encaissement », « arrête de vendre à 10 % ») ; goal = l'objectif de gain ou de valeur. Ne confonds pas les deux.
 - {"type":"ask","topic":"status|learned|doing|recap|why|opinion|help","asset":"nom ou null"} : question (« combien j'ai gagné », « qu'as-tu appris », « tu fais quoi », « mes consignes », « pourquoi tu as acheté X », « que penses-tu de X »).
 - {"type":"unsupported"} : tout le reste (prédire l'avenir, ordre conditionnel sur un seul actif, sujet sans rapport, argent réel).
 Les noms d'actifs restent tels que l'utilisateur les écrit (« apple », « le bitcoin », « l'or », « lvmh »). N'ajoute jamais d'action que l'utilisateur n'a pas demandée."""

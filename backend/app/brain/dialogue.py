@@ -437,10 +437,10 @@ class Dialogue:
     def forget(self, t: str, say) -> None:
         with session_scope() as s:
             m = load(s, "mandate")
-            if re.search(r"objectif|benefice|gain", t):
+            if re.search(r"encaiss|automatique|\d+ ?%|premier bon", t):
+                m.take_gain, txt = None, "Je ne vends plus à un pourcentage fixé : je décide moi-même, d'après la tendance, quand encaisser et quand sortir."
+            elif re.search(r"objectif|benefice|gain", t):
                 m.goal_eur, m.goal_by, m.goal_set, m.goal_from, txt = None, "", "", 0.0, "Objectif effacé."
-            elif re.search(r"encaiss|benefice", t):
-                m.take_gain, txt = None, "Je ne vends plus automatiquement au premier bon bénéfice : je garde mes positions tant que leur signal tient."
             elif re.search(r"reserve|cote", t):
                 m.reserve_eur, txt = 0, "Réserve effacée : tout le capital peut être investi."
             elif re.search(r"limite|maximum|max|plafond|par achat", t):
